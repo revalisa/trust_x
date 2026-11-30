@@ -44,7 +44,9 @@ export default function CekReputasi({
       return;
     }
 
-    if (mode === "x" && value.replace(/^@/, "").length < 1) {
+    const username = value.replace(/^@/, "").trim();
+
+    if (mode === "x" && !/^[a-zA-Z0-9_]{1,15}$/.test(username)) {
       setError("Username X tidak valid.");
       return;
     }
@@ -52,7 +54,11 @@ export default function CekReputasi({
     setLoading(true);
 
     try {
-      let store: { id: string; nama_toko: string } | null = null;
+      let userId: string | null = null;
+
+      // ==========================================
+      // 1. CARI IDENTITAS DI PROFIL_PENGGUNA
+      // ==========================================
 
       if (mode === "wa") {
         const nomor = value.replace(/\D/g, "");
@@ -70,44 +76,71 @@ export default function CekReputasi({
             : "0" + nomor;
 
         const candidates = Array.from(
-          new Set([value, nomor, nomor62, nomor0])
+          new Set([nomor, nomor62, nomor0])
         );
 
         for (const candidate of candidates) {
-          const { data, error } = await supabase
-            .from("profil_toko")
-            .select("id, nama_toko")
+          const { data, error: userError } = await supabase
+            .from("profil_pengguna")
+            .select("id, nomor_telepon, jenis_akun")
             .eq("nomor_telepon", candidate)
             .maybeSingle();
 
-          if (error) throw error;
+          if (userError) throw userError;
 
           if (data) {
-            store = data;
+            userId = data.id;
             break;
           }
         }
       } else {
-        const username = value
-          .replace(/^@/, "")
-          .toLowerCase();
+        const normalizedUsername = username.toLowerCase();
 
-        const { data, error } = await supabase
-          .from("profil_toko")
-          .select("id, nama_toko")
-          .ilike("username_x", username)
+        const { data, error: userError } = await supabase
+          .from("profil_pengguna")
+          .select("id, username_x, jenis_akun")
+          .ilike("username_x", normalizedUsername)
           .maybeSingle();
 
-        if (error) throw error;
+        if (userError) throw userError;
 
-        store = data;
+        if (data) {
+          userId = data.id;
+        }
       }
 
-      if (!store) {
+      // ==========================================
+      // 2. USER TIDAK DITEMUKAN
+      // ==========================================
+
+      if (!userId) {
         setError("Akun tidak ditemukan di database TrustX.");
-        setLoading(false);
         return;
       }
+
+      // ==========================================
+      // 3. CARI PROFIL TOKO BERDASARKAN ID USER
+      // ==========================================
+
+      const { data: store, error: storeError } = await supabase
+        .from("profil_toko")
+      .select("id, nama_toko")
+      .eq("id", userId)
+      .maybeSingle();
+
+      if (storeError) throw storeError;
+
+      // User ada, tetapi tidak memiliki profil toko
+      if (!store) {
+        setError(
+          "Akun ditemukan, tetapi profil toko belum tersedia di TrustX."
+        );
+        return;
+      }
+
+      // ==========================================
+      // 4. BUKA HALAMAN HASIL CEK REPUTASI
+      // ==========================================
 
       const params = new URLSearchParams({
         storeId: store.id,
@@ -119,6 +152,7 @@ export default function CekReputasi({
     } catch (err) {
       console.error("Cek reputasi gagal:", err);
       setError("Terjadi kesalahan. Silakan coba kembali.");
+    } finally {
       setLoading(false);
     }
   }
@@ -183,8 +217,8 @@ export default function CekReputasi({
             className="mb-2 block text-sm font-semibold text-[#263453]"
           >
             {mode === "wa"
-              ? "Nomor WhatsApp toko"
-              : "Username X toko"}
+              ? "Nomor WhatsApp"
+              : "Username X"}
           </label>
 
           <input

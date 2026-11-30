@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import NotificationBell from "@/components/notifikasi/NotificationBell";
 
 type StatusLaporan = "menunggu" | "ditinjau" | "selesai" | "ditolak";
 
@@ -360,22 +361,7 @@ export default function BuyerLaporanPage() {
 
           {/* HEADER ACTION */}
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              aria-label="Notifikasi"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#e3e7f0] bg-white text-[#647089] transition hover:bg-[#f4f6fa]"
-            >
-              <svg
-                className="h-5 w-5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                <path d="M10 21h4" />
-              </svg>
-            </button>
+            <NotificationBell />
 
             <Link
               href="/buyer/profil"
@@ -541,8 +527,7 @@ export default function BuyerLaporanPage() {
 
             <Link
               href="/buyer/lapor"
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl text-sm font-bold text-white bg-[#afbef4] px-5 py-3  shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#708ee8] hover:shadow-md active:translate-y-0"
-            >
+              className="relative z-10 inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#162350] px-5 py-3 text-sm font-bold text-white transition group-hover:bg-[#eef2ff] sm:w-auto">
               <span className="text-lg leading-none">+</span>
               Buat Laporan
             </Link>

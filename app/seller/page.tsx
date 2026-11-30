@@ -1,12 +1,11 @@
-
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Image from "next/image";
-
+import NotificationBell from "@/components/notifikasi/NotificationBell";
 
 type SellerProfile = {
   nama_lengkap: string;
@@ -22,26 +21,6 @@ type CommunityReport = {
   pembeli_id: string;
 };
 
-type CheckItem = {
-  id: string;
-  search_type: string;
-  search_value: string;
-  created_at: string;
-};
-
-type ReputationResult = {
-  toko: {
-    id: string;
-    nama_toko: string;
-  };
-  total: number;
-  reports: {
-    id: string;
-    judul_laporan: string;
-    status_laporan: string;
-    tanggal_dibuat: string;
-  }[];
-};
 
 export default function SellerPage() {
   const router = useRouter();
@@ -50,17 +29,11 @@ export default function SellerPage() {
   const [loading, setLoading] = useState(true);
   const [nama, setNama] = useState("Penjual");
   const [namaToko, setNamaToko] = useState("");
-  const [mode, setMode] = useState<"wa" | "x">("wa");
-  const [query, setQuery] = useState("");
   const [pesan, setPesan] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
-  const [searching, setSearching] = useState(false);
 
   const [laporan, setLaporan] = useState<CommunityReport[]>([]);
   const [loadingLaporan, setLoadingLaporan] = useState(true);
-  const [checks, setChecks] = useState<CheckItem[]>([]);
-  const [reputationResult, setReputationResult] =
-    useState<ReputationResult | null>(null);
 
   // ==========================================
   // LOAD PROFIL, RIWAYAT, DAN FEED LAPORAN
@@ -118,19 +91,6 @@ export default function SellerPage() {
           setNamaToko(store.nama_toko || "");
         }
 
-        // RIWAYAT PENGECEKAN
-        const { data: history, error: historyError } = await supabase
-          .from("reputation_checks")
-          .select("id, search_type, search_value, created_at")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        if (historyError) {
-          console.error("History error:", historyError);
-        } else if (aktif) {
-          setChecks((history || []) as CheckItem[]);
-        }
 
         // FEED LAPORAN
         const { data: reports, error: reportError } = await supabase
@@ -166,153 +126,6 @@ export default function SellerPage() {
   }, [router, supabase]);
 
   // ==========================================
-  // CEK REPUTASI WA DAN USERNAME X
-  // ==========================================
-  async function handleSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPesan("");
-    setReputationResult(null);
-
-    const value = query.trim();
-
-    if (!value) {
-      setPesan(
-        mode === "wa"
-          ? "Masukkan nomor WhatsApp terlebih dahulu."
-          : "Masukkan username X terlebih dahulu."
-      );
-      return;
-    }
-
-    if (mode === "wa" && !/^\+?[0-9\s-]{8,20}$/.test(value)) {
-      setPesan("Format nomor WhatsApp tidak valid.");
-      return;
-    }
-
-    if (mode === "x" && !/^@?[a-zA-Z0-9_]{1,15}$/.test(value)) {
-      setPesan("Format username X tidak valid.");
-      return;
-    }
-
-    setSearching(true);
-
-    try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError || !user) {
-        setPesan("Sesi berakhir. Silakan login kembali.");
-        router.replace("/login");
-        return;
-      }
-
-      let toko: { id: string; nama_toko: string } | null = null;
-
-      // CARI TOKO
-      if (mode === "wa") {
-        const nomor = value.replace(/\D/g, "");
-
-        const nomor62 = nomor.startsWith("0")
-          ? "62" + nomor.slice(1)
-          : nomor.startsWith("62")
-            ? nomor
-            : "62" + nomor;
-
-        const nomor0 = nomor.startsWith("62")
-          ? "0" + nomor.slice(2)
-          : nomor.startsWith("0")
-            ? nomor
-            : "0" + nomor;
-
-        const candidates = Array.from(
-          new Set([value, nomor, nomor62, nomor0])
-        );
-
-        for (const candidate of candidates) {
-          const { data, error } = await supabase
-            .from("profil_toko")
-            .select("id, nama_toko")
-            .eq("nomor_telepon", candidate)
-            .maybeSingle();
-
-          if (error) throw error;
-
-          if (data) {
-            toko = data;
-            break;
-          }
-        }
-      } else {
-        const username = value.replace(/^@/, "").toLowerCase();
-
-        const { data, error } = await supabase
-          .from("profil_toko")
-          .select("id, nama_toko")
-          .eq("username_x", username)
-          .maybeSingle();
-
-        if (error) throw error;
-
-        if (data) toko = data;
-      }
-      // SIMPAN RIWAYAT
-      const { data: checkData, error: checkError } = await supabase
-        .from("reputation_checks")
-        .insert({
-          user_id: user.id,
-          search_type: mode === "wa" ? "whatsapp" : "x",
-          search_value: value,
-        })
-        .select("id, search_type, search_value, created_at")
-        .single();
-
-      if (checkError) throw checkError;
-
-      if (checkData) {
-        setChecks((prev) =>
-          [checkData as CheckItem, ...prev].slice(0, 5)
-        );
-      }
-
-      // TOKO TIDAK DITEMUK
-      if (!toko) {
-        setPesan("Akun tidak ditemukan di database TrustX.");
-        return;
-      }
-
-      // AMBIL LAPORAN TOKO
-     const { data: reportData, error: reportError } = await supabase.rpc(
-      "cek_reputasi_laporan",
-      {
-        p_penjual_id: toko.id,
-      }
-    );
-      if (reportError) throw reportError;
-
-      setReputationResult({
-        toko,
-        total: reportData?.length ?? 0,
-        reports: reportData || [],
-      });
-
-      setPesan("Pengecekan reputasi berhasil.");
-      setQuery("");
-      console.log("ID TOKO:", toko.id);
-      console.log("DATA LAPORAN:", reportData);
-      console.log("ERROR LAPORAN:", reportError);
-      console.log("JUMLAH LAPORAN:", reportData?.length);
-    } catch (error) {
-      console.error("Reputation check error:", error);
-      setPesan("Gagal mengecek reputasi. Silakan coba kembali.");
-    } finally {
-      setSearching(false);
-    }
-  }
-
-
-  // / ==========================================
   // LOGOUT
   // ==========================================
   async function handleLogout() {
@@ -355,7 +168,6 @@ export default function SellerPage() {
   return (
     <main className="min-h-screen bg-[#f5f7fc] text-[#172033]">
       {/* HEADER */}
-      {/* DESKTOP NAV */}
       <header className="sticky top-0 z-40 border-b border-[#e8ecf4] bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           {/* BRAND */}
@@ -376,13 +188,15 @@ export default function SellerPage() {
               </p>
             </div>
           </Link>
+
+          {/* DESKTOP NAV */}
           <nav className="hidden items-center gap-2 md:flex">
             <Link
               href="/seller"
               className="inline-flex items-center gap-2 rounded-xl bg-[#eef2ff] px-4 py-2.5 text-sm font-bold text-[#4f6bd8]"
             >
               <svg
-                className="h-4.5 w-4.5"
+                className="h-4 w-4"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -399,7 +213,7 @@ export default function SellerPage() {
               className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#647089] transition hover:bg-[#f1f4fa] hover:text-[#162350]"
             >
               <svg
-                className="h-4.5 w-4.5"
+                className="h-4 w-4"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -416,7 +230,7 @@ export default function SellerPage() {
               className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-[#647089] transition hover:bg-[#f1f4fa] hover:text-[#162350]"
             >
               <svg
-                className="h-4.5 w-4.5"   
+                className="h-4 w-4"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -431,26 +245,12 @@ export default function SellerPage() {
 
           {/* HEADER ACTION */}
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              aria-label="Notifikasi"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#e3e7f0] bg-white text-[#647089] transition hover:bg-[#f4f6fa]"
-            >
-              <svg
-                className="h-5 w-5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                <path d="M10 21h4" />
-              </svg>
-            </button>
+          
+              <NotificationBell />
 
             <Link
               href="/seller/profil"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-linear-to-br from-[#4f6bd8] to-[#162350] text-sm font-extrabold text-white shadow-sm transition hover:scale-105"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-linear-to-br from-[#4f6bd8] to-[#162350] text-sm font-extrabold uppercase text-white shadow-sm transition hover:scale-105"
               title="Profil"
               aria-label="Profil"
             >
@@ -460,18 +260,25 @@ export default function SellerPage() {
             <button
               type="button"
               onClick={handleLogout}
+              disabled={loggingOut}
               className="hidden rounded-lg px-3 py-2 text-xs font-bold text-[#647089] transition hover:bg-red-50 hover:text-red-600 sm:block"
             >
-              Keluar
+              {loggingOut ? "Keluar..." : "Keluar"}
             </button>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-4 pb-12 pt-6 sm:px-6 sm:pt-8 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:px-8">
+        {/* PESAN */}
+        {pesan && (
+          <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-600">
+            {pesan}
+          </div>
+        )}
+
         {/* HERO / WELCOME */}
         <section className="relative overflow-hidden rounded-[28px] bg-linear-to-br from-[#162350] via-[#22346b] to-[#3c56ad] px-6 py-8 text-white shadow-xl shadow-[#162350]/10 sm:px-10 sm:py-11 lg:px-12">
-          {/* DECORATION */}
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full border border-white/10" />
           <div className="pointer-events-none absolute -right-10 -top-14 h-56 w-56 rounded-full border border-white/10" />
           <div className="pointer-events-none absolute -bottom-32 right-36 h-64 w-64 rounded-full bg-[#6c88f5]/15 blur-2xl" />
@@ -479,7 +286,6 @@ export default function SellerPage() {
 
           <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1fr_auto]">
             <div className="max-w-2xl">
-              {/* WELCOME LABEL */}
               <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white/90 backdrop-blur-sm">
                 <svg
                   viewBox="0 0 24 24"
@@ -494,25 +300,20 @@ export default function SellerPage() {
                 Ruang aman transaksi digital
               </span>
 
-              {/* GREETING */}
               <p className="mt-6 text-sm font-semibold tracking-wide text-[#c5d2ff] sm:text-base">
                 Selamat datang kembali 👋
               </p>
 
-              {/* USER NAME */}
-              <h1 className="mt-2 wrap-break-word text-3xl font-extrabold  capitalize leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+              <h1 className="mt-2 wrap-break-word text-3xl font-extrabold capitalize leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
                 {nama}
               </h1>
 
-              {/* TRANSACTION SAFE TEXT */}
               <div className="mt-3 inline-flex items-center gap-2">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
                   className="h-5 w-5 shrink-0 text-[#a9bcff]"
                 >
                   <path d="M12 3 4.5 6v5c0 4.5 3 7.5 7.5 10 4.5-2.5 7.5-5.5 7.5-10V6L12 3Z" />
@@ -523,14 +324,12 @@ export default function SellerPage() {
                 </span>
               </div>
 
-              {/* DESCRIPTION */}
               <p className="mt-4 max-w-lg text-sm leading-7 text-white/75 sm:text-base">
                 Pastikan reputasi akun sebelum bertransaksi. Cari informasi,
                 kenali riwayat laporan, dan jadilah bagian dari komunitas
                 digital yang lebih aman.
               </p>
 
-              {/* FEATURE BADGES */}
               <div className="mt-6 flex flex-wrap gap-2.5">
                 {[
                   "Pengecekan akun",
@@ -574,7 +373,6 @@ export default function SellerPage() {
                   </svg>
                 </div>
 
-                {/* FLOATING SEARCH ICON */}
                 <div className="absolute -right-5 top-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 bg-[#162350] shadow-lg">
                   <svg
                     viewBox="0 0 24 24"
@@ -588,7 +386,6 @@ export default function SellerPage() {
                   </svg>
                 </div>
 
-                {/* FLOATING BADGE */}
                 <div className="absolute -bottom-4 -left-5 rounded-xl border border-white/15 bg-[#25376e] px-3 py-2 text-xs font-bold text-white shadow-lg">
                   Trust & Safety
                 </div>
@@ -615,9 +412,7 @@ export default function SellerPage() {
             </div>
 
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[#8992a7]">
-                Profil toko
-              </p>
+              <p className="text-xs font-medium text-[#8992a7]">Profil toko</p>
               <p className="truncate text-sm font-bold text-[#162350] sm:text-base">
                 {namaToko}
               </p>
@@ -642,308 +437,56 @@ export default function SellerPage() {
           </Link>
         </section>
 
-        {/* REPUTATION CHECK */}
-        <section className="mt-6 overflow-hidden rounded-3xl border border-[#e5eaf3] bg-white shadow-sm">
-          <div className="border-b border-[#edf0f6] px-5 py-5 sm:px-7">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#eef2ff] text-[#4f6bd8]">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-5 w-5"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-4-4" />
-                </svg>
-              </div>
-              <div>
-                <h2 className="text-lg font-extrabold text-[#162350] sm:text-xl">
-                  Cek Reputasi Akun
-                </h2>
-                <p className="mt-1 text-sm text-[#8490a5]">
-                  Periksa akun sebelum melakukan transaksi.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-5 sm:p-7">
-            {/* SEARCH MODE */}
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f4f6fa] p-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("wa");
-                  setQuery("");
-                  setPesan("");
-                }}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-bold transition-all ${
-                  mode === "wa"
-                    ? "bg-white text-[#162350] shadow-sm"
-                    : "text-[#8992a7] hover:text-[#162350]"
-                }`}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-4 w-4"
-                >
-                  <path d="M20 11.5a8.2 8.2 0 0 1-12.3 7L4 20l1.5-3.7A8.2 8.2 0 1 1 20 11.5Z" />
-                  <path d="M8.5 8.5c.5 2.5 2.5 4.5 5 5l1-1.5 2 1c-.5 1.5-1.5 2-2.5 2C10.5 14.5 7.5 11.5 7 9c0-1 .5-2 2-2.5l1 2-1.5 1Z" />
-                </svg>
-                Nomor WhatsApp
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("x");
-                  setQuery("");
-                  setPesan("");
-                }}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-bold transition-all ${
-                  mode === "x"
-                    ? "bg-white text-[#162350] shadow-sm"
-                    : "text-[#8992a7] hover:text-[#162350]"
-                }`}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="h-4 w-4"
-                >
-                  <path d="M18.9 2H22l-6.8 7.8L23 22h-6.1l-4.8-6.3L6.6 22H3.5l7.3-8.4L3 2h6.3l4.3 5.8L18.9 2Zm-1.1 18h1.7L7.3 3.9H5.5L17.8 20Z" />
-                </svg>
-                Username X
-              </button>
-            </div>
-
-            {/* SEARCH FORM */}
-            <form onSubmit={handleSearch} className="mt-5">
-              <label
-                htmlFor="reputation-query"
-                className="mb-2 block text-sm font-bold text-[#34415f]"
-              >
-                {mode === "wa" ? "Nomor WhatsApp" : "Username X"}
-              </label>
-
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <div className="relative min-w-0 flex-1">
-                  <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-[#98a1b4]">
-                    {mode === "wa" ? (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                        className="h-5 w-5"
-                      >
-                        <path d="M20 11.5a8.2 8.2 0 0 1-12.3 7L4 20l1.5-3.7A8.2 8.2 0 1 1 20 11.5Z" />
-                        <path d="M8.5 8.5c.5 2.5 2.5 4.5 5 5l1-1.5 2 1c-.5 1.5-1.5 2-2.5 2C10.5 14.5 7.5 11.5 7 9c0-1 .5-2 2-2.5l1 2-1.5 1Z" />
-                      </svg>
-                    ) : (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        className="h-5 w-5"
-                      >
-                        <path d="M18.9 2H22l-6.8 7.8L23 22h-6.1l-4.8-6.3L6.6 22H3.5l7.3-8.4L3 2h6.3l4.3 5.8L18.9 2Zm-1.1 18h1.7L7.3 3.9H5.5L17.8 20Z" />
-                      </svg>
-                    )}
-                  </span>
-
-                  <input
-                    id="reputation-query"
-                    type="text"
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setPesan("");
-                    }}
-                    placeholder={
-                      mode === "wa"
-                        ? "Masukkan nomor WhatsApp..."
-                        : "Masukkan username X..."
-                    }
-                    className="w-full rounded-xl border border-[#e3e7f0] bg-[#fbfcfe] py-3.5 pl-12 pr-4 text-sm text-[#172033] outline-none transition placeholder:text-[#a3adbf] focus:border-[#4f6bd8] focus:bg-white focus:ring-4 focus:ring-[#4f6bd8]/10"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className=" disabled:cursor-not-allowed disabled:opacity-60 flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#4f6bd8] px-7 py-3.5 text-sm font-bold text-white shadow-md shadow-[#4f6bd8]/15 transition hover:bg-[#405ec7] active:scale-[0.98] sm:w-auto"
-                  disabled={searching}
-                >
-                  {searching ? "Sedang Memeriksa..." : "Cek Reputasi"}
-                  
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="h-4 w-4"
-                  >
-                    <path d="M5 12h14" />
-                    <path d="m13 6 6 6-6 6" />
-                  </svg>
-                </button>
-              </div>
-
-              {pesan && (
-                <p
-                  role="status"
-                  className="mt-3 rounded-xl border border-[#f1d5d8] bg-[#fff5f5] px-4 py-3 text-sm text-[#b42332]"
-                >
-                  {pesan}
-                </p>
-              )}
-
-              <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-[#98a1b4]">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  className="mt-0.5 h-4 w-4 shrink-0"
-                >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 11v5" />
-                  <path d="M12 8h.01" />
-                </svg>
-                Gunakan informasi akun yang benar untuk membantu proses pengecekan.
-              </p>
-            </form>
-          </div>
-        </section>
-
-
-{/* HASIL CEK REPUTASI */}
-{reputationResult && (
-  <section className="mt-5 rounded-2xl border border-[#e3e7f0] bg-white p-5 shadow-sm sm:p-6">
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-[#8a95a9]">
-          Hasil pengecekan
-        </p>
-        <h3 className="mt-1 text-xl font-extrabold text-[#162350]">
-          {reputationResult.toko.nama_toko}
-        </h3>
-      </div>
-
-      <span className="rounded-xl bg-[#eef2ff] px-3 py-2 text-sm font-bold text-[#4f6bd8]">
-        {reputationResult.total} Laporan
-      </span>
-    </div>
-
-    <div className="mt-4 rounded-xl bg-[#f5f7fc] p-4">
-      <p className="text-sm text-[#647089]">
-        Total laporan yang tercatat pada akun toko ini:
-      </p>
-      <p className="mt-1 text-3xl font-extrabold text-[#162350]">
-        {reputationResult.total}
-      </p>
-    </div>
-
-    {reputationResult.reports.length > 0 ? (
-      <div className="mt-5 space-y-3">
-        <h4 className="font-bold text-[#162350]">Riwayat laporan</h4>
-
-        {reputationResult.reports.map((item) => (
-          <article
-            key={item.id}
-            className="rounded-xl border border-[#e8ecf4] p-4"
+        {/* CEK REPUTASI GLOBAL */}
+        <section className="mt-6">
+          <Link
+            href="/cek-reputasi"
+            className="group relative block overflow-hidden rounded-3xl bg-linear-to-br from-[#162350] via-[#22346b] to-[#4f6bd8] p-6 text-white shadow-lg shadow-[#162350]/10 transition hover:-translate-y-1 hover:shadow-xl sm:p-8"
           >
-            <h5 className="font-bold text-[#263657]">
-              {item.judul_laporan}
-            </h5>
-
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full bg-[#f1f4fa] px-3 py-1 text-xs font-semibold text-[#647089]">
-                {item.status_laporan}
-              </span>
-
-              <span className="text-xs text-[#98a1b4]">
-                {new Date(item.tanggal_dibuat).toLocaleDateString("id-ID")}
-              </span>
+            <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border border-white/10" />
+            <div className="pointer-events-none absolute -bottom-16 right-32 h-36 w-36 rounded-full bg-white/5 blur-2xl" />
+            <div className="relative z-10 flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/10">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-7 w-7 text-[#c5d2ff]">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-4-4" />
+                  </svg>
+                </div>
+                <div>
+                  <span className="inline-flex rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-[#c5d2ff]">Fitur TrustX</span>
+                  <h2 className="mt-3 text-xl font-extrabold text-white sm:text-2xl">Cek Reputasi Akun</h2>
+                  <p className="mt-2 max-w-lg text-sm leading-6 text-white/75">
+                    Periksa reputasi toko melalui nomor WhatsApp atau username X.
+                    Lihat riwayat laporan komunitas sebelum melakukan transaksi.
+                  </p>
+                </div>
+              </div>
+              <div className="relative z-10 inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#162350] transition group-hover:bg-[#eef2ff] sm:w-auto">
+                Mulai Pengecekan
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4 transition group-hover:translate-x-1">
+                  <path d="M5 12h14" />
+                  <path d="m13 6 6 6-6 6" />
+                </svg>
+              </div>
             </div>
-          </article>
-        ))}
-      </div>
-    ) : (
-      <p className="mt-4 rounded-xl bg-[#f0faf4] p-4 text-sm text-[#328454]">
-        Belum terdapat laporan untuk akun toko ini.
-      </p>
-    )}
-
-    <p className="mt-4 text-xs leading-5 text-[#8a95a9]">
-      Informasi laporan komunitas bukan penentu mutlak keamanan transaksi.
-      Tetap lakukan verifikasi dan gunakan metode transaksi yang aman.
-    </p>
-  </section>
-)}
-
-
-{/* RIWAYAT PENGECEKAN */}
-{checks.length > 0 && (
-  <section className="mt-5 rounded-2xl border border-[#e4e9f3] bg-white p-5 shadow-sm">
-    <h3 className="font-extrabold text-[#162350]">
-      Riwayat Pengecekan
-    </h3>
-
-    <div className="mt-3 space-y-2">
-      {checks.map((item) => (
-        <div
-          key={item.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f5f7fc] p-3"
-        >
-          <div>
-            <p className="text-sm font-bold text-[#263657]">
-              {item.search_value}
-            </p>
-              {item.search_type === "whatsapp"
-                ? "WhatsApp"
-                : item.search_type === "x"
-                ? "Username X"
-                : item.search_type}
-          </div>
-
-          <span className="text-xs text-[#98a1b4]">
-            {new Date(item.created_at).toLocaleDateString("id-ID")}
-          </span>
-        </div>
-      ))}
-    </div>
-  </section>
-)}
-
-
+          </Link>
+        </section>
 
         {/* ACTION CARDS */}
         <section className="mt-6 grid gap-4 lg:grid-cols-2">
-          {/* APPEAL CARD */}
+          {/* REPORT CARD */}
           <article className="group relative overflow-hidden rounded-[22px] border border-[#e4e9f3] bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-lg hover:shadow-[#162350]/5 sm:p-6">
             <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#eef2ff] transition group-hover:scale-110" />
-
             <div className="relative z-10 flex h-full flex-col justify-between gap-5 sm:flex-row sm:items-center">
               <div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#eef2ff] text-[#4f6bd8]">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    className="h-5 w-5"
-                  >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
                     <path d="M4 4h16v13H4z" />
                     <path d="M8 8h8M8 11h5M9 17l3 3 3-3" />
                   </svg>
                 </div>
-
-                <h3 className="mt-4 text-base font-extrabold text-[#162350]">
+                <h3 className="mt-4 text-base font-extrabold text-[#162350]"> 
                   Akun toko kamu dituduh keliru?
                 </h3>
                 <p className="mt-2 max-w-sm text-sm leading-6 text-[#7b879d]">
@@ -975,22 +518,14 @@ export default function SellerPage() {
           <article className="group relative overflow-hidden rounded-[22px] bg-linear-to-br from-[#162350] to-[#2d427f] p-5 text-white shadow-md shadow-[#162350]/10 transition hover:-translate-y-1 hover:shadow-lg sm:p-6">
             <div className="absolute -right-12 -top-12 h-40 w-40 rounded-full bg-white/5" />
             <div className="absolute -bottom-16 right-20 h-32 w-32 rounded-full bg-[#4f6bd8]/20 blur-2xl" />
-
             <div className="relative z-10 flex h-full flex-col justify-between gap-5 sm:flex-row sm:items-center">
               <div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/10 text-[#c1ceff]">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    className="h-5 w-5"
-                  >
-                    <path d="M21 11.5a8.2 8.2 0 0 1-12.3 7L4 20l1.5-3.7A8.2 8.2 0 1 1 21 11.5Z" />
-                    <path d="M8 10h8M8 13h5" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+                    <path d="M4 5h16v14H4z" />
+                    <path d="M8 9h8M8 12h8M8 15h5" />
                   </svg>
                 </div>
-
                 <h3 className="mt-4 text-base font-extrabold text-white">
                   Kena tipu atau transaksi sukses?
                 </h3>
@@ -1012,132 +547,132 @@ export default function SellerPage() {
         </section>
 
         {/* COMMUNITY FEED */}
-<section className="mt-8">
-  <div className="flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <h2 className="text-xl font-extrabold tracking-tight text-[#162350]">
-        Feed Laporan Komunitas
-      </h2>
-      <p className="mt-1 text-sm text-[#8a95a9]">
-        Laporan transaksi yang dibuat buyer dan ditujukan ke tokomu.
-      </p>
-    </div>
+        <section className="mt-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-extrabold tracking-tight text-[#162350]">
+                Feed Laporan Komunitas
+              </h2>
+              <p className="mt-1 text-sm text-[#8a95a9]">
+                Laporan transaksi yang dibuat buyer dan ditujukan ke tokomu.
+              </p>
+            </div>
 
-    <span className="inline-flex items-center gap-2 rounded-full border border-[#dcefe4] bg-[#f0faf4] px-3 py-1.5 text-xs font-bold text-[#328454]">
-      <span className="h-2 w-2 rounded-full bg-green-500" />
-      Laporan Terbaru
-    </span>
-  </div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#dcefe4] bg-[#f0faf4] px-3 py-1.5 text-xs font-bold text-[#328454]">
+              <span className="h-2 w-2 rounded-full bg-green-500" />
+              Laporan Terbaru
+            </span>
+          </div>
 
-  <div className="mt-4 space-y-4">
-    {loadingLaporan ? (
-      <div className="rounded-[22px] border border-[#e4e9f3] bg-white p-10 text-center">
-        <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-[#e1e7f5] border-t-[#4f6bd8]" />
-        <p className="mt-3 text-sm text-[#8490a5]">
-          Memuat laporan buyer...
-        </p>
-      </div>
-    ) : laporan.length === 0 ? (
-      <div className="rounded-[22px] border border-[#e4e9f3] bg-white px-5 py-12 text-center shadow-sm">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#eef2ff] text-[#4f6bd8]">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            className="h-7 w-7"
-          >
-            <path d="M4 5h16v14H4z" />
-            <path d="M8 9h8M8 12h8M8 15h5" />
-          </svg>
-        </div>
-
-        <h3 className="mt-4 text-base font-bold text-[#263657]">
-          Belum ada laporan
-        </h3>
-
-        <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#8a95a9]">
-          Laporan yang dibuat buyer untuk tokomu akan muncul di bagian ini.
-        </p>
-      </div>
-    ) : (
-      laporan.map((item) => {
-        const statusStyle =
-          item.status_laporan === "menunggu"
-            ? "border-amber-200 bg-amber-50 text-amber-700"
-            : item.status_laporan === "ditinjau"
-            ? "border-blue-200 bg-blue-50 text-blue-700"
-            : item.status_laporan === "selesai"
-            ? "border-green-200 bg-green-50 text-green-700"
-            : "border-red-200 bg-red-50 text-red-700";
-
-        const statusLabel =
-          item.status_laporan === "menunggu"
-            ? "Menunggu"
-            : item.status_laporan === "ditinjau"
-            ? "Sedang Ditinjau"
-            : item.status_laporan === "selesai"
-            ? "Selesai"
-            : "Ditolak";
-
-        return (
-            <article
-              key={item.id}
-              className="overflow-hidden rounded-[22px] border border-[#e4e9f3] bg-white shadow-sm transition hover:shadow-md"
-            >
-              <div className="p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#98a1b4]">
-                    Laporan Buyer
-                  </span>
-
-                  <span
-                    className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold ${statusStyle}`}
+          <div className="mt-4 space-y-4">
+            {loadingLaporan ? (
+              <div className="rounded-[22px] border border-[#e4e9f3] bg-white p-10 text-center">
+                <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-[#e1e7f5] border-t-[#4f6bd8]" />
+                <p className="mt-3 text-sm text-[#8490a5]">
+                  Memuat laporan buyer...
+                </p>
+              </div>
+            ) : laporan.length === 0 ? (
+              <div className="rounded-[22px] border border-[#e4e9f3] bg-white px-5 py-12 text-center shadow-sm">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#eef2ff] text-[#4f6bd8]">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    className="h-7 w-7"
                   >
-                    {statusLabel}
-                  </span>
+                    <path d="M4 5h16v14H4z" />
+                    <path d="M8 9h8M8 12h8M8 15h5" />
+                  </svg>
                 </div>
 
-                <h3 className="mt-3 text-base font-extrabold text-[#162350] sm:text-lg">
-                  {item.judul_laporan}
+                <h3 className="mt-4 text-base font-bold text-[#263657]">
+                  Belum ada laporan
                 </h3>
 
-                <p className="mt-3 whitespace-pre-line wrap-break-word text-sm leading-7 text-[#647089]">
-                  {item.kronologi}
+                <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#8a95a9]">
+                  Laporan yang dibuat buyer untuk tokomu akan muncul di bagian ini.
                 </p>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#edf0f6] pt-4">
-                  <span className="text-xs text-[#98a1b4]">
-                    {new Date(item.tanggal_dibuat).toLocaleString("id-ID", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                  </span>
-
-                  <Link
-                    href="/seller/laporan"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#eef2ff] px-4 py-2.5 text-sm font-bold text-[#4f6bd8] transition hover:bg-[#dfe7ff]"
-                  >
-                    Lihat laporan
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      className="h-4 w-4"
-                    >
-                      <path d="M5 12h14" />
-                      <path d="m13 6 6 6-6 6" />
-                    </svg>
-                  </Link>
-                </div>
               </div>
-            </article>
-          );
-        })
-      )}
-    </div>
-  </section>
+            ) : (
+              laporan.map((item) => {
+                const statusStyle =
+                  item.status_laporan === "menunggu"
+                    ? "border-amber-200 bg-amber-50 text-amber-700"
+                    : item.status_laporan === "ditinjau"
+                    ? "border-blue-200 bg-blue-50 text-blue-700"
+                    : item.status_laporan === "selesai"
+                    ? "border-green-200 bg-green-50 text-green-700"
+                    : "border-red-200 bg-red-50 text-red-700";
+
+                const statusLabel =
+                  item.status_laporan === "menunggu"
+                    ? "Menunggu"
+                    : item.status_laporan === "ditinjau"
+                    ? "Sedang Ditinjau"
+                    : item.status_laporan === "selesai"
+                    ? "Selesai"
+                    : "Ditolak";
+
+                return (
+                  <article
+                    key={item.id}
+                    className="overflow-hidden rounded-[22px] border border-[#e4e9f3] bg-white shadow-sm transition hover:shadow-md"
+                  >
+                    <div className="p-5 sm:p-6">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#98a1b4]">
+                          Laporan Buyer
+                        </span>
+
+                        <span
+                          className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold ${statusStyle}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+
+                      <h3 className="mt-3 text-base font-extrabold text-[#162350] sm:text-lg">
+                        {item.judul_laporan}
+                      </h3>
+
+                      <p className="mt-3 whitespace-pre-line wrap-break-word text-sm leading-7 text-[#647089]">
+                        {item.kronologi}
+                      </p>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#edf0f6] pt-4">
+                        <span className="text-xs text-[#98a1b4]">
+                          {new Date(item.tanggal_dibuat).toLocaleString("id-ID", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}
+                        </span>
+
+                        <Link
+                          href="/seller/laporan"
+                          className="inline-flex items-center gap-2 rounded-xl bg-[#eef2ff] px-4 py-2.5 text-sm font-bold text-[#4f6bd8] transition hover:bg-[#dfe7ff]"
+                        >
+                          Lihat laporan
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            className="h-4 w-4"
+                          >
+                            <path d="M5 12h14" />
+                            <path d="m13 6 6 6-6 6" />
+                          </svg>
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </section>
 
         {/* FOOTER */}
         <footer className="mt-10 border-t border-[#e3e7f0] pt-6">
@@ -1146,59 +681,59 @@ export default function SellerPage() {
           </p>
         </footer>
 
-         {/* MOBILE NAV */}
-              <nav className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-3 border-t border-[#e3e7f0] bg-white/95 px-3 pb-[env(safe-area-inset-bottom)] pt-2 backdrop-blur-lg md:hidden">
-                <Link
-                  href="/seller"
-                  className="flex flex-col items-center justify-center gap-1 rounded-xl bg-[#eef2ff] px-3 py-2 text-xs font-bold text-[#4f6bd8]"
-                  >
-                  <svg
-                    className="h-5 w-5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                  >
-                    <path d="m3 10 9-7 9 7" />
-                    <path d="M5 9v11h14V9M9 20v-6h6v6" />
-                  </svg>
-                  <span className="text-[10px] font-semibold">Beranda</span>
-                </Link>
-        
-                <Link
-                  href="/seller/laporan"
-                  className="flex flex-col items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-[#667089] transition hover:bg-[#f4f6fa]"
-  >
-                  <svg
-                    className="h-5 w-5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                  >
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <path d="M14 2v6h6M8 13h8M8 17h5" />
-                  </svg>
-                  <span className="text-[10px] font-bold">Laporan</span>
-                </Link>
-        
-                <Link
-                  href="/seller/profil"
-                  className="flex flex-col items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-[#667089] transition hover:bg-[#f4f6fa]"
-  >
-                  <svg
-                    className="h-5 w-5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                  >
-                    <circle cx="12" cy="8" r="4" />
-                    <path d="M5 21a7 7 0 0 1 14 0" />
-                  </svg>
-                  <span className="text-[10px] font-semibold">Profil</span>
-                </Link>
-              </nav>
+        {/* MOBILE NAV */}
+        <nav className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-3 border-t border-[#e3e7f0] bg-white/95 px-3 pb-[env(safe-area-inset-bottom)] pt-2 backdrop-blur-lg md:hidden">
+          <Link
+            href="/seller"
+            className="flex flex-col items-center justify-center gap-1 rounded-xl bg-[#eef2ff] px-3 py-2 text-xs font-bold text-[#4f6bd8]"
+          >
+            <svg
+              className="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path d="m3 10 9-7 9 7" />
+              <path d="M5 9v11h14V9M9 20v-6h6v6" />
+            </svg>
+            <span className="text-[10px] font-semibold">Beranda</span>
+          </Link>
+
+          <Link
+            href="/seller/laporan"
+            className="flex flex-col items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-[#667089] transition hover:bg-[#f4f6fa]"
+          >
+            <svg
+              className="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <path d="M14 2v6h6M8 13h8M8 17h5" />
+            </svg>
+            <span className="text-[10px] font-bold">Laporan</span>
+          </Link>
+
+          <Link
+            href="/seller/profil"
+            className="flex flex-col items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-[#667089] transition hover:bg-[#f4f6fa]"
+          >
+            <svg
+              className="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <circle cx="12" cy="8" r="4" />
+              <path d="M5 21a7 7 0 0 1 14 0" />
+            </svg>
+            <span className="text-[10px] font-semibold">Profil</span>
+          </Link>
+        </nav>
       </div>
     </main>
   );

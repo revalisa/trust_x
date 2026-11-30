@@ -1,21 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Image from "next/image";
+import NotificationBell from "@/components/notifikasi/NotificationBell";
 
 type BuyerProfile = {
   nama_lengkap: string;
   jenis_akun: string;
-};
-
-type CheckItem = {
-  id: string;
-  search_type: "whatsapp" | "x";
-  search_value: string;
-  created_at: string;
 };
 
 type ReportItem = {
@@ -23,20 +17,6 @@ type ReportItem = {
   title: string;
   status: string;
   created_at: string;
-};
-
-type ReputationResult = {
-  toko: {
-    id: string;
-    nama_toko: string;
-  };
-  total: number;
-  reports: {
-    id: string;
-    judul_laporan: string;
-    status_laporan: string;
-    tanggal_dibuat: string;
-  }[];
 };
 
 export default function BuyerPage() {
@@ -47,14 +27,8 @@ export default function BuyerPage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [nama, setNama] = useState("Pembeli");
   const [email, setEmail] = useState("");
-  const [mode, setMode] = useState<"wa" | "x">("wa");
-  const [query, setQuery] = useState("");
   const [pesan, setPesan] = useState("");
-  const [checks, setChecks] = useState<CheckItem[]>([]);
   const [reports, setReports] = useState<ReportItem[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [reputationResult, setReputationResult] =
-    useState<ReputationResult | null>(null);
 
   // ==========================================
   // LOAD PROFIL DAN DATA BUYER
@@ -100,20 +74,6 @@ export default function BuyerPage() {
         setNama(profile.nama_lengkap || "Pembeli");
         setEmail(user.email || "");
 
-        // RIWAYAT PENGECEKAN
-        const { data: history, error: historyError } = await supabase
-          .from("reputation_checks")
-          .select("id, search_type, search_value, created_at")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        if (historyError) {
-          console.error("History error:", historyError.message);
-        }
-
-        if (aktif) setChecks((history || []) as CheckItem[]);
-
         // LAPORAN MILIK BUYER
         const { data: reportData, error: reportError } = await supabase
           .from("laporan")
@@ -150,169 +110,6 @@ export default function BuyerPage() {
       aktif = false;
     };
   }, [router, supabase]);
-
-  // ==========================================
-  // CEK REPUTASI
-  // ==========================================
-  async function handleSearch(event: FormEvent<HTMLFormElement>) {
-  event.preventDefault();
-
-  setPesan("");
-  setReputationResult(null);
-
-  const value = query.trim();
-
-  // VALIDASI INPUT
-  if (!value) {
-    setPesan(
-      mode === "wa"
-        ? "Masukkan nomor WhatsApp terlebih dahulu."
-        : "Masukkan username X terlebih dahulu."
-    );
-    return;
-  }
-
-  if (mode === "wa" && !/^\+?[0-9\s-]{8,20}$/.test(value)) {
-    setPesan("Format nomor WhatsApp tidak valid.");
-    return;
-  }
-
-  if (mode === "x" && !/^@?[a-zA-Z0-9_]{1,15}$/.test(value)) {
-    setPesan("Format username X tidak valid.");
-    return;
-  }
-
-  // USERNAME X BELUM TERSEDIA DI DATABASE
-  if (mode === "x") {
-    setPesan(
-      "Pengecekan username X belum tersedia karena database TrustX belum menyimpan nama toko."
-    );
-    return;
-  }
-
-  setSearching(true);
-
-  try {
-    // CEK USER LOGIN
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      setPesan("Sesi akun berakhir. Silakan login kembali.");
-      router.replace("/login");
-      return;
-    }
-
-    // NORMALISASI NOMOR TELEPON
-    const nomor = value.replace(/\D/g, "");
-
-    const nomorAlternatif = nomor.startsWith("62")
-      ? "0" + nomor.slice(2)
-      : nomor.startsWith("0")
-        ? "62" + nomor.slice(1)
-        : "62" + nomor;
-
-    const kandidatNomor = Array.from(
-      new Set([value.trim(), nomor, nomorAlternatif])
-    );
-
-    // CARI TOKO BERDASARKAN NOMOR TELEPON
-    let toko: { id: string; nama_toko: string } | null = null;
-
-    for (const nomorCari of kandidatNomor) {
-      const { data: tokoData, error: tokoError } = await supabase
-        .from("profil_toko")
-        .select("id, nama_toko")
-        .eq("nomor_telepon", nomorCari)
-        .maybeSingle();
-
-      if (tokoError) {
-        console.error("Error pencarian toko:", {
-          message: tokoError.message,
-          code: tokoError.code,
-          details: tokoError.details,
-          hint: tokoError.hint,
-        });
-
-        throw tokoError;
-      }
-
-      if (tokoData) {
-        toko = tokoData;
-        break;
-      }
-    }
-
-    // SIMPAN RIWAYAT PENCARIAN
-    const { data: checkData, error: checkError } = await supabase
-      .from("reputation_checks")
-      .insert({
-        user_id: user.id,
-        search_type: "whatsapp",
-        search_value: value,
-      })
-      .select("id, search_type, search_value, created_at")
-      .single();
-
-    if (checkError) {
-      console.error("Error menyimpan cek reputasi:", checkError);
-      throw checkError;
-    }
-
-    if (checkData) {
-      setChecks((previous) =>
-        [checkData as CheckItem, ...previous].slice(0, 5)
-      );
-    }
-
-    // TOKO TIDAK DITEMUK
-    if (!toko) {
-      setPesan("Akun toko tidak ditemukan di TrustX.");
-      setQuery("");
-      return;
-    }
-
-    // AMBIL LAPORAN BERDASARKAN ID PENJUAL
-    const { data: reportData, error: reportError } = await supabase
-      .from("laporan")
-      .select("id, judul_laporan, status_laporan, tanggal_dibuat")
-      .eq("penjual_id", toko.id)
-      .order("tanggal_dibuat", { ascending: false });
-
-    if (reportError) {
-      console.error("Error mengambil laporan reputasi:", {
-        message: reportError.message,
-        code: reportError.code,
-        details: reportError.details,
-        hint: reportError.hint,
-      });
-
-      throw reportError;
-    }
-
-    // TAMPILKAN HASIL
-    setReputationResult({
-      toko: {
-        id: toko.id,
-        nama_toko: toko.nama_toko,
-      },
-      total: reportData?.length ?? 0,
-      reports: reportData ?? [],
-    });
-
-    setQuery("");
-    setPesan("Pengecekan reputasi berhasil.");
-
-  } catch (error) {
-    console.error("Reputation check error:", error);
-
-    setPesan("Gagal memeriksa reputasi. Silakan coba kembali.");
-  } finally {
-    setSearching(false);
-  }
-}
 
   // ==========================================
   // LOGOUT
@@ -418,16 +215,7 @@ export default function BuyerPage() {
 
           {/* HEADER ACTION */}
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              aria-label="Notifikasi"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#e3e7f0] bg-white text-[#647089] transition hover:bg-[#f4f6fa]"
-            >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                <path d="M10 21h4" />
-              </svg>
-            </button>
+            <NotificationBell />
 
             <Link
               href="/buyer/profil"
@@ -451,6 +239,12 @@ export default function BuyerPage() {
       </header>
 
       <div className="mx-auto max-w-7xl px-4 pb-12 pt-6 sm:px-6 sm:pt-8 lg:px-8">
+        {/* PESAN */}
+        {pesan && (
+          <div className="mb-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-600">
+            {pesan}
+          </div>
+        )}
         {/* HERO / WELCOME */}
         <section className="relative overflow-hidden rounded-[28px] bg-linear-to-br from-[#162350] via-[#22346b] to-[#3c56ad] px-6 py-8 text-white shadow-xl shadow-[#162350]/10 sm:px-10 sm:py-11 lg:px-12">
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full border border-white/10" />
@@ -561,219 +355,41 @@ export default function BuyerPage() {
           </Link>
         </section>
 
-        {/* REPUTATION CHECK */}
-        <section className="mt-6 overflow-hidden rounded-3xl border border-[#e5eaf3] bg-white shadow-sm">
-          <div className="border-b border-[#edf0f6] px-5 py-5 sm:px-7">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#eef2ff] text-[#4f6bd8]">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-4-4" />
-                </svg>
-              </div>
-              <div>
-                <h2 className="text-lg font-extrabold text-[#162350] sm:text-xl">
-                  Cek Reputasi Akun
-                </h2>
-                <p className="mt-1 text-sm text-[#8490a5]">
-                  Periksa akun penjual sebelum melakukan transaksi.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-5 sm:p-7">
-            {/* SEARCH MODE */}
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f4f6fa] p-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("wa");
-                  setQuery("");
-                  setPesan("");
-                  setReputationResult(null);
-                }}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-bold transition-all ${
-                  mode === "wa"
-                    ? "bg-white text-[#162350] shadow-sm"
-                    : "text-[#8992a7] hover:text-[#162350]"
-                }`}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
-                  <path d="M20 11.5a8.2 8.2 0 0 1-12.3 7L4 20l1.5-3.7A8.2 8.2 0 1 1 20 11.5Z" />
-                  <path d="M8.5 8.5c.5 2.5 2.5 4.5 5 5l1-1.5 2 1c-.5 1.5-1.5 2-2.5 2C10.5 14.5 7.5 11.5 7 9c0-1 .5-2 2-2.5l1 2-1.5 1Z" />
-                </svg>
-                Nomor WhatsApp
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("x");
-                  setQuery("");
-                  setPesan("");
-                  setReputationResult(null);
-                }}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-bold transition-all ${
-                mode === "x"
-                    ? "bg-white text-[#162350] shadow-sm"
-                    : "text-[#8992a7] hover:text-[#162350]"
-                }`}
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-                  <path d="M18.9 2H22l-6.8 7.8L23 22h-6.1l-4.8-6.3L6.6 22H3.5l7.3-8.4L3 2h6.3l4.3 5.8L18.9 2Zm-1.1 18h1.7L7.3 3.9H5.5L17.8 20Z" />
-                </svg>
-                Username X
-              </button>
-            </div>
-
-            {/* SEARCH FORM */}
-            <form onSubmit={handleSearch} className="mt-5">
-              <label
-                htmlFor="reputation-query"
-                className="mb-2 block text-sm font-bold text-[#34415f]"
-              >
-                {mode === "wa" ? "Nomor WhatsApp" : "Username X"}
-              </label>
-
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <div className="relative min-w-0 flex-1">
-                  <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-[#98a1b4]">
-                    {mode === "wa" ? (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5">
-                        <path d="M20 11.5a8.2 8.2 0 0 1-12.3 7L4 20l1.5-3.7A8.2 8.2 0 1 1 20 11.5Z" />
-                        <path d="M8.5 8.5c.5 2.5 2.5 4.5 5 5l1-1.5 2 1c-.5 1.5-1.5 2-2.5 2C10.5 14.5 7.5 11.5 7 9c0-1 .5-2 2-2.5l1 2-1.5 1Z" />
-                      </svg>
-                    ) : (
-                      <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5">
-                        <path d="M18.9 2H22l-6.8 7.8L23 22h-6.1l-4.8-6.3L6.6 22H3.5l7.3-8.4L3 2h6.3l4.3 5.8L18.9 2Zm-1.1 18h1.7L7.3 3.9H5.5L17.8 20Z" />
-                      </svg>
-                    )}
-                  </span>
-
-                  <input
-                    id="reputation-query"
-                    type="text"
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setPesan("");
-                      setReputationResult(null);
-                    }}
-                    placeholder={
-                      mode === "wa"
-                        ? "Masukkan nomor WhatsApp..."
-                        : "Masukkan username X..."
-                    }
-                    disabled={searching}
-                    autoComplete="off"
-                    className="w-full rounded-xl border border-[#e3e7f0] bg-[#fbfcfe] py-3.5 pl-12 pr-4 text-sm text-[#172033] outline-none transition placeholder:text-[#a3adbf] focus:border-[#4f6bd8] focus:bg-white focus:ring-4 focus:ring-[#4f6bd8]/10"
-                  />
+        {/* CEK REPUTASI GLOBAL */}
+        <section className="mt-6">
+          <Link
+            href="/cek-reputasi"
+            className="group relative block overflow-hidden rounded-3xl bg-linear-to-br from-[#162350] via-[#22346b] to-[#4f6bd8] p-6 text-white shadow-lg shadow-[#162350]/10 transition hover:-translate-y-1 hover:shadow-xl sm:p-8"
+          >
+            <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border border-white/10" />
+            <div className="pointer-events-none absolute -bottom-16 right-32 h-36 w-36 rounded-full bg-white/5 blur-2xl" />
+            <div className="relative z-10 flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+              <div className="flex items-start gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/10">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-7 w-7 text-[#c5d2ff]">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-4-4" />
+                  </svg>
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#4f6bd8] px-7 py-3.5 text-sm font-bold text-white shadow-md shadow-[#4f6bd8]/15 transition hover:bg-[#405ec7] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-                >
-                  {searching ? "Memeriksa..." : "Cek Reputasi"}
-                  {!searching && (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4">
-                      <path d="M5 12h14" />
-                      <path d="m13 6 6 6-6 6" />
-                    </svg>
-                  )}
-                </button>
+                <div>
+                  <span className="inline-flex rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-[#c5d2ff]">Fitur TrustX</span>
+                  <h2 className="mt-3 text-xl font-extrabold text-white sm:text-2xl">Cek Reputasi Akun</h2>
+                  <p className="mt-2 max-w-lg text-sm leading-6 text-white/75">
+                    Periksa reputasi toko melalui nomor WhatsApp atau username X.
+                    Lihat riwayat laporan komunitas sebelum melakukan transaksi.
+                  </p>
+                </div>
               </div>
-
-              {pesan && (
-                <p
-                  role="status"
-                  className={`mt-3 rounded-xl px-4 py-3 text-sm ${
-                    pesan.toLowerCase().includes("berhasil")
-                      ? "border border-[#dce6ff] bg-[#f3f6ff] text-[#405ec7]"
-                      : "border border-[#f1d5d8] bg-[#fff5f5] text-[#b42332]"
-                  }`}
-                >
-                  {pesan}
-                </p>
-              )}
-
-              <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-[#98a1b4]">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="mt-0.5 h-4 w-4 shrink-0">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 11v5" />
-                  <path d="M12 8h.01" />
+              <div className="relative z-10 inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#162350] transition group-hover:bg-[#eef2ff] sm:w-auto">
+                Mulai Pengecekan
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4 transition group-hover:translate-x-1">
+                  <path d="M5 12h14" />
+                  <path d="m13 6 6 6-6 6" />
                 </svg>
-                Gunakan informasi akun yang benar untuk membantu proses pengecekan.
-              </p>
-            </form>
-
-            {reputationResult && (
-  <div className="mt-5 rounded-2xl border border-[#e3e7f0] bg-[#f8faff] p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <p className="text-xs font-semibold text-[#8992a7]">
-          Toko yang ditemukan
-        </p>
-
-        <h3 className="mt-1 wrap-break-word text-lg font-extrabold text-[#162350">
-          {reputationResult.toko.nama_toko}
-        </h3>
-      </div>
-
-      <div className="rounded-xl border border-[#dce4ff] bg-white px-4 py-3 text-center">
-        <p className="text-xs font-semibold text-[#667089]">
-          Total Laporan
-        </p>
-        <p className="mt-1 text-2xl font-extrabold text-[#162350]">
-          {reputationResult.total}
-        </p>
-      </div>
-    </div>
-
-    <div className="mt-4 border-t border-[#e3e7f0] pt-4">
-      <h4 className="text-sm font-bold text-[#162350]">
-        Riwayat Laporan Komunitas
-      </h4>
-
-      {reputationResult.reports.length === 0 ? (
-        <p className="mt-3 rounded-xl bg-white p-4 text-sm text-[#667089]">
-          Belum ada laporan terkait akun ini.
-        </p>
-      ) : (
-        <div className="mt-3 space-y-3">
-          {reputationResult.reports.map((report) => (
-            <article
-              key={report.id}
-              className="rounded-xl border border-[#e3e7f0] bg-white p-4"
-            >
-              <h5 className="text-sm font-bold text-[#162350]">
-                {report.judul_laporan}
-              </h5>
-
-              <p className="mt-2 text-xs text-[#667089]">
-                Status: {report.status_laporan}
-              </p>
-
-              <p className="mt-1 text-xs text-[#8992a7]">
-                {new Date(report.tanggal_dibuat).toLocaleDateString(
-                  "id-ID",
-                  {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  }
-                )}
-              </p>
-            </article>
-          ))}
-        </div>
-      )}
-    </div>
-  </div>
-)}
-</div></section>
+              </div>
+            </div>
+          </Link>
+        </section>
 
         {/* BUYER ACTION CARDS */}
         <section className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -831,8 +447,7 @@ export default function BuyerPage() {
 
               <Link
                 href="/buyer/laporan"
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[#cbd5e1] px-5 py-3 text-sm font-bold text-[#162350] shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#4f6bd8] hover:bg-[#b8c9ff] hover:shadow-lg active:translate-y-0"
-              >
+                className="relative z-10 inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#162350] transition group-hover:bg-[#eef2ff] sm:w-auto">
                 Lihat Laporan
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
                   <path d="M5 12h14" />
@@ -841,81 +456,6 @@ export default function BuyerPage() {
               </Link>
             </div>
           </article>
-        </section>
-
-        {/* CHECK HISTORY */}
-        <section className="mt-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-extrabold tracking-tight text-[#162350]">
-                Riwayat Pengecekan
-              </h2>
-              <p className="mt-1 text-sm text-[#8a95a9]">
-                Pantau pencarian reputasi akun yang terakhir kamu lakukan.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#dce3f4] bg-[#f0f4ff] px-3 py-1.5 text-xs font-bold text-[#405ec7]">
-              {checks.length} Riwayat
-            </span>
-          </div>
-
-          <div className="mt-4 overflow-hidden rounded-[22px] border border-[#e4e9f3] bg-white shadow-sm">
-            {checks.length === 0 ? (
-              <div className="flex flex-col items-center px-5 py-12 text-center sm:py-14">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#eef2ff] text-[#4f6bd8]">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7">
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="m20 20-4-4" />
-                  </svg>
-                </div>
-                <h3 className="mt-4 text-base font-bold text-[#263657]">
-                  Belum ada riwayat pengecekan
-                </h3>
-                <p className="mt-2 max-w-md text-sm leading-6 text-[#8a95a9]">
-                  Pencarian reputasi yang kamu lakukan akan muncul di sini.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[#edf0f6]">
-                {checks.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition hover:bg-[#fafbfe] sm:px-6"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#eef2ff] text-[#4f6bd8]">
-                        {item.search_type === "whatsapp" ? (
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5">
-                            <path d="M20 11.5a8.2 8.2 0 0 1-12.3 7L4 20l1.5-3.7A8.2 8.2 0 1 1 20 11.5Z" />
-                            <path d="M8.5 8.5c.5 2.5 2.5 4.5 5 5l1-1.5 2 1c-.5 1.5-1.5 2-2.5 2C10.5 14.5 7.5 11.5 7 9c0-1 .5-2 2-2.5l1 2-1.5 1Z" />
-                          </svg>
-                        ) : (
-                          <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5">
-                            <path d="M18.9 2H22l-6.8 7.8L23 22h-6.1l-4.8-6.3L6.6 22H3.5l7.3-8.4L3 2h6.3l4.3 5.8L18.9 2Zm-1.1 18h1.7L7.3 3.9H5.5L17.8 20Z" />
-                          </svg>
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="break-all text-sm font-bold text-[#162350]">
-                          {item.search_value}
-                        </p>
-                        <p className="mt-1 text-xs text-[#8992a7]">
-                          {item.search_type === "whatsapp" ? "Nomor WhatsApp" : "Username X"}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="shrink-0 text-xs text-[#8a95a9]">
-                      {new Date(item.created_at).toLocaleDateString("id-ID", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </section>
 
         {/* REPORT FEED */}
