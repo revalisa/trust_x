@@ -142,45 +142,74 @@ export default function CekReputasiPage() {
             nama_toko: found.nama_toko,
           };
         }
-      } else {
-        const { data: userProfile, error: searchError } = await supabase
-          .from("profil_pengguna")
-          .select("id, jenis_akun")
-          .eq("username_x", username)
-          .maybeSingle();
+      } // ==========================================
+// 1. CARI SELLER MENGGUNAKAN RPC
+// ==========================================
 
-        if (searchError) throw searchError;
+if (searchType === "whatsapp") {
+  const nomor = value.replace(/\D/g, "");
 
-        if (!userProfile) {
-          setError("Akun tidak ditemukan di database TrustX.");
-          setSearched(true);
-          return;
-        }
+  if (nomor.length < 7) {
+    setError("Nomor WhatsApp terlalu pendek.");
+    return;
+  }
 
-        if (userProfile.jenis_akun !== "seller") {
-          setError(
-            "Akun ditemukan, tetapi bukan akun penjual yang memiliki profil toko."
-          );
-          setSearched(true);
-          return;
-        }
+  const nomor62 = nomor.startsWith("0")
+    ? "62" + nomor.slice(1)
+    : nomor.startsWith("62")
+      ? nomor
+      : "62" + nomor;
 
-        const { data: foundStore, error: storeError } = await supabase
-          .from("profil_toko")
-          .select("id, nama_toko")
-          .eq("id", userProfile.id)
-          .maybeSingle();
+  const nomor0 = nomor.startsWith("62")
+    ? "0" + nomor.slice(2)
+    : nomor.startsWith("0")
+      ? nomor
+      : "0" + nomor;
 
-        if (storeError) throw storeError;
+  const candidates = Array.from(
+    new Set([nomor, nomor62, nomor0])
+  );
 
-        if (!foundStore) {
-          setError("Akun penjual ditemukan, tetapi profil toko belum tersedia.");
-          setSearched(true);
-          return;
-        }
-
-        storeData = foundStore as Store;
+  for (const candidate of candidates) {
+    const { data, error: searchError } = await supabase.rpc(
+      "cari_reputasi_seller",
+      {
+        p_tipe: "whatsapp",
+        p_nilai: candidate,
       }
+    );
+
+    if (searchError) throw searchError;
+
+    const found = (data as SellerSearchResult[] | null)?.[0];
+
+    if (found) {
+      storeData = {
+        id: found.store_id,
+        nama_toko: found.nama_toko,
+      };
+      break;
+    }
+  }
+} else {
+  const { data, error: searchError } = await supabase.rpc(
+    "cari_reputasi_seller_x",
+    {
+      p_username: username,
+    }
+  );
+
+  if (searchError) throw searchError;
+
+  const found = (data as SellerSearchResult[] | null)?.[0];
+
+  if (found) {
+    storeData = {
+      id: found.store_id,
+      nama_toko: found.nama_toko,
+    };
+  }
+}
 
       // ==========================================
       // 2. SELLER TIDAK DITEMUKAN
