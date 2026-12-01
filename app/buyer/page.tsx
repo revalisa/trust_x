@@ -556,7 +556,7 @@ export default function BuyerPage() {
         <nav className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-3 border-t border-[#e3e7f0] bg-white/95 px-3 pb-[env(safe-area-inset-bottom)] pt-2 backdrop-blur-lg md:hidden">
           <Link
             href="/buyer"
-            className="flex flex-col items-center gap-1 py-2 text-[#8a94a8]"
+            className="flex flex-col items-center gap-1 py-2 text-[#4f6bd8]"
           >
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="m3 10 9-7 9 7" />
@@ -567,7 +567,7 @@ export default function BuyerPage() {
 
           <Link
             href="/buyer/laporan"
-            className="flex flex-col items-center gap-1 py-2 text-[#4f6bd8]"
+            className="flex flex-col items-center gap-1 py-2 text-[#8a94a8]"
           >
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />

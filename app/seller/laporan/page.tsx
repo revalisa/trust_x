@@ -40,6 +40,14 @@ type DetailSanggahan = {
   bukti: BuktiSanggahan[];
 };
 
+type HasilPeninjauan = {
+  id: string;
+  laporan_id: string;
+  hasil: string;
+  catatan: string | null;
+  tanggal_dibuat: string;
+};
+
 const STATUS_LABEL: Record<StatusLaporan, string> = {
   menunggu: "Perlu Tanggapan",
   ditinjau: "Sedang Ditinjau",
@@ -136,6 +144,16 @@ export default function LaporanSellerPage() {
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+
+  // STATE POPUP HASIL PENINJAUAN
+const [selectedHasilLaporan, setSelectedHasilLaporan] =
+  useState<Laporan | null>(null);
+
+const [hasilPeninjauan, setHasilPeninjauan] =
+  useState<HasilPeninjauan | null>(null);
+
+const [loadingHasil, setLoadingHasil] = useState(false);
+const [errorHasil, setErrorHasil] = useState("");
 
   // LOAD REPORTS
   const loadLaporan = useCallback(async () => {
@@ -293,6 +311,78 @@ export default function LaporanSellerPage() {
     setErrorSanggahan("");
   }
 
+// BUKA POPUP HASIL PENINJAUAN
+async function bukaHasilPeninjauan(item: Laporan) {
+  setSelectedHasilLaporan(item);
+  setHasilPeninjauan(null);
+  setErrorHasil("");
+  setLoadingHasil(true);
+  
+  try {
+    const supabase = createClient();
+
+    const { data, error: hasilError } = await supabase
+      .from("hasil_peninjauan")
+      .select("id, laporan_id, hasil, catatan, tanggal_dibuat")
+      .eq("laporan_id", item.id)
+      .order("tanggal_dibuat", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+      console.log("ID laporan:", item.id);
+console.log("Data hasil:", data);
+console.log("Error Supabase:", hasilError);
+
+    // ERROR QUERY / RLS
+    if (hasilError) {
+      console.error("Error query hasil peninjauan:", {
+        code: hasilError.code,
+        message: hasilError.message,
+        details: hasilError.details,
+        hint: hasilError.hint,
+        laporanId: item.id,
+      });
+
+      setErrorHasil(
+        `Gagal mengambil data (${hasilError.code}): ${hasilError.message}`
+      );
+      return;
+    }
+
+    // DATA TIDAK DITEMUKAN
+    if (!data) {
+      console.warn("Hasil peninjauan tidak ditemukan untuk laporan:", item.id);
+
+      setErrorHasil(
+        "Data hasil peninjauan belum ditemukan atau tidak dapat diakses."
+      );
+      return;
+    }
+
+    // DATA BERHASIL
+    console.log("Hasil peninjauan berhasil dimuat:", data);
+
+    setHasilPeninjauan(data as HasilPeninjauan);
+  } catch (err) {
+    console.error("Gagal mengambil hasil peninjauan:", err);
+
+    setErrorHasil(
+      "Terjadi kesalahan saat mengambil hasil peninjauan."
+    );
+  } finally {
+    setLoadingHasil(false);
+  }
+}
+
+
+// TUTUP POPUP HASIL PENINJAUAN
+function tutupPopupHasil() {
+  setSelectedHasilLaporan(null);
+  setHasilPeninjauan(null);
+  setLoadingHasil(false);
+  setErrorHasil("");
+}
+
   // LOGOUT
   async function handleLogout() {
     if (logoutLoading) return;
@@ -325,7 +415,8 @@ export default function LaporanSellerPage() {
     () => ({
       total: laporan.length,
       response: laporan.filter((item) => item.status_laporan === "menunggu").length,
-      review: laporan.filter((item) => item.status_laporan === "ditinjau").length,
+      review: laporan.filter(
+        (item) => item.status_laporan === "ditinjau").length,
       done: laporan.filter(
         (item) =>
           item.status_laporan === "selesai" ||
@@ -386,6 +477,18 @@ export default function LaporanSellerPage() {
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, [selectedSanggahan, loadingSanggahan, errorSanggahan]);
+
+  // POPUP HASIL PENINJAUAN ESCAPE
+useEffect(() => {
+  if (!selectedHasilLaporan && !loadingHasil && !errorHasil) return;
+
+  function handleEscape(event: KeyboardEvent) {
+    if (event.key === "Escape") tutupPopupHasil();
+  }
+
+  window.addEventListener("keydown", handleEscape);
+  return () => window.removeEventListener("keydown", handleEscape);
+}, [selectedHasilLaporan, loadingHasil, errorHasil]);
 
   return (
     <main className="min-h-screen bg-[#f5f7fc] pb-24 text-[#172033] md:pb-10">
@@ -732,19 +835,27 @@ export default function LaporanSellerPage() {
                           </Link>
                         )}
 
-                      {/* SUDAH ADA SANGGAHAN */}
                       {item.sanggahan && item.sanggahan.length > 0 && (
-                        <div className="inline-flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-700">
-                            ✓ Sanggahan Diajukan
-                          </span>
-
-                          <span className="inline-flex items-center rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-700">
-                            Menunggu Peninjauan
-                          </span>
-                        </div>
-                      )}
-
+  <span
+    className={`inline-flex items-center rounded-xl px-4 py-2.5 text-sm font-bold ${
+      item.sanggahan[0].status_sanggahan === "diajukan"
+        ? "bg-amber-50 text-amber-700"
+        : item.sanggahan[0].status_sanggahan === "ditolak"
+          ? "bg-red-50 text-red-700"
+          : item.sanggahan[0].status_sanggahan === "diterima"
+            ? "bg-emerald-50 text-emerald-700"
+            : "bg-gray-50 text-gray-600"
+    }`}
+  >
+    {item.sanggahan[0].status_sanggahan === "diajukan"
+      ? "Menunggu Peninjauan"
+      : item.sanggahan[0].status_sanggahan === "ditolak"
+        ? "Sanggahan Ditolak"
+        : item.sanggahan[0].status_sanggahan === "diterima"
+          ? "Sanggahan Diterima"
+          : item.sanggahan[0].status_sanggahan}
+  </span>
+)}
                       {/* STATUS LAPORAN */}
                       {item.status_laporan === "ditinjau" &&
                         (!item.sanggahan || item.sanggahan.length === 0) && (
@@ -764,18 +875,17 @@ export default function LaporanSellerPage() {
                         </button>
                       )}
 
-                      {/* LIHAT HASIL */}
+                      {/* LIHAT HASIL - POPUP */}
                       {(item.status_laporan === "selesai" ||
-                        item.status_laporan === "ditolak") &&
-                        item.sanggahan &&
-                        item.sanggahan.length > 0 && (
-                          <Link
-                            href={`/seller/hasil-peninjauan?laporan=${item.id}`}
-                            className="inline-flex items-center justify-center rounded-xl bg-[#eef2ff] px-4 py-2.5 text-sm font-bold text-[#405ec7] transition hover:bg-[#e2e9ff]"
-                          >
-                            Lihat Hasil
-                          </Link>
-                        )}
+                        item.status_laporan === "ditolak") && (
+                        <button
+                          type="button"
+                          onClick={() => bukaHasilPeninjauan(item)}
+                          className="inline-flex items-center justify-center rounded-xl bg-[#eef2ff] px-4 py-2.5 text-sm font-bold text-[#405ec7] transition hover:bg-[#e2e9ff]"
+                        >
+                          Lihat Hasil
+                        </button>
+                      )}
                     </div>
                   </article>
                 ))}
@@ -874,24 +984,30 @@ export default function LaporanSellerPage() {
             </div>
 
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-              {selected.status_laporan === "menunggu" && (
-                <Link
-                  href={`/seller/sanggahan?laporan=${selected.id}`}
-                  className="flex flex-1 items-center justify-center rounded-xl bg-[#162350] px-4 py-3 text-sm font-bold text-white hover:bg-[#2a3c75]"
-                >
-                  Ajukan Sanggahan
-                </Link>
+              {selected.status_laporan === "ditinjau" &&
+                (!selected.sanggahan || selected.sanggahan.length === 0) && (
+                  <Link
+                    href={`/seller/sanggahan?laporan=${selected.id}`}
+                    className="flex flex-1 items-center justify-center rounded-xl bg-[#162350] px-4 py-3 text-sm font-bold text-white hover:bg-[#2a3c75]"
+                  >
+                    Ajukan Sanggahan
+                  </Link>
               )}
 
               {(selected.status_laporan === "selesai" ||
                 selected.status_laporan === "ditolak") && (
-                  <Link
-                    href={`/seller/hasil-peninjauan?laporan=${selected.id}`}
-                    className="flex flex-1 items-center justify-center rounded-xl bg-[#eef2ff] px-4 py-3 text-sm font-bold text-[#405ec7] hover:bg-[#e2e9ff]"
-                  >
-                    Lihat Hasil Peninjauan
-                  </Link>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const item = selected;
+                    setSelected(null);
+                    bukaHasilPeninjauan(item);
+                  }}
+                  className="flex flex-1 items-center justify-center rounded-xl bg-[#eef2ff] px-4 py-3 text-sm font-bold text-[#405ec7] hover:bg-[#e2e9ff]"
+                >
+                  Lihat Hasil Peninjauan
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1054,6 +1170,155 @@ export default function LaporanSellerPage() {
           </div>
         </div>
       )}
+
+      {/* POPUP HASIL PENINJAUAN */}
+{(selectedHasilLaporan || loadingHasil || errorHasil) && (
+  <div
+    className="fixed inset-0 z-80 flex items-center justify-center bg-[#101a36]/60 p-4 backdrop-blur-sm"
+    onClick={tutupPopupHasil}
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="hasilPeninjauanTitle"
+      className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/30 bg-white p-5 shadow-2xl sm:p-7"
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* TOMBOL TUTUP */}
+      <button
+        type="button"
+        onClick={tutupPopupHasil}
+        aria-label="Tutup hasil peninjauan"
+        className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-xl bg-[#f1f4fa] text-xl text-[#647089] transition hover:bg-[#e5eaf2]"
+      >
+        ×
+      </button>
+
+      {/* HEADER */}
+      <div className="pr-10">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eef2ff] px-3 py-1.5 text-[10px] font-extrabold tracking-wider text-[#4f6bd8]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#4f6bd8]" />
+          HASIL PENINJAUAN TRUSTX
+        </span>
+
+        <h2
+          id="hasilPeninjauanTitle"
+          className="mt-3 text-xl font-extrabold text-[#162350]"
+        >
+          Hasil Peninjauan
+        </h2>
+
+        <p className="mt-1 text-sm text-[#8792a8]">
+          Keputusan tim terhadap laporan yang diajukan.
+        </p>
+      </div>
+
+      {/* LOADING */}
+      {loadingHasil && (
+        <div className="py-12 text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-[#e3e7f0] border-t-[#4f6bd8]" />
+          <p className="mt-3 text-sm text-[#8792a8]">
+            Memuat hasil peninjauan...
+          </p>
+        </div>
+      )}
+
+      {/* ERROR / BELUM ADA HASIL */}
+      {errorHasil && !loadingHasil && (
+        <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <div className="flex items-start gap-3">
+            <span className="text-xl">ⓘ</span>
+            <div>
+              <h3 className="text-sm font-extrabold text-amber-800">
+                Hasil Belum Tersedia
+              </h3>
+              <p className="mt-1 text-sm leading-6 text-amber-700">
+                {errorHasil}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HASIL */}
+      {hasilPeninjauan && !loadingHasil && (
+        <>
+          {/* STATUS KEPUTUSAN */}
+          <div className="mt-5 rounded-2xl border border-[#e6eaf2] bg-[#f5f7fc] p-5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-xl shadow-sm">
+              {hasilPeninjauan.hasil.toLowerCase().includes("ditolak")
+                ? "⚖️"
+                : hasilPeninjauan.hasil.toLowerCase().includes("gugur")
+                  ? "🛡️"
+                  : "✓"}
+            </div>
+
+            <p className="mt-4 text-xs font-semibold text-[#8792a8]">
+              Keputusan Tim TrustX
+            </p>
+
+            <h3 className="mt-1 text-lg font-extrabold leading-snug text-[#162350]">
+              {hasilPeninjauan.hasil}
+            </h3>
+          </div>
+
+          {/* DETAIL LAPORAN */}
+          <div className="mt-4 rounded-2xl border border-[#e6eaf2] p-4">
+            <p className="text-xs font-semibold text-[#8792a8]">
+              ID Laporan
+            </p>
+            <p className="mt-1 break-all text-sm font-bold text-[#162350]">
+              LP-{selectedHasilLaporan?.id.slice(0, 8).toUpperCase()}
+            </p>
+
+            <p className="mt-4 text-xs font-semibold text-[#8792a8]">
+              Judul Laporan
+            </p>
+            <p className="mt-1 text-sm font-bold text-[#162350]">
+              {selectedHasilLaporan?.judul_laporan || "Laporan transaksi"}
+            </p>
+
+            <p className="mt-4 text-xs font-semibold text-[#8792a8]">
+              Tanggal Peninjauan
+            </p>
+            <p className="mt-1 text-sm font-bold text-[#162350]">
+              {formatTanggal(hasilPeninjauan.tanggal_dibuat)}
+            </p>
+          </div>
+
+          {/* CATATAN TIM */}
+          <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 p-4">
+            <h3 className="text-sm font-extrabold text-blue-900">
+              Catatan Peninjauan
+            </h3>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-blue-800">
+              {hasilPeninjauan.catatan?.trim() ||
+                "Tim TrustX tidak memberikan catatan tambahan."}
+            </p>
+          </div>
+
+          {/* FOOTER INFO */}
+          <div className="mt-4 flex items-start gap-2 rounded-xl bg-[#f8faff] p-3">
+            <span className="text-[#4f6bd8]">ⓘ</span>
+            <p className="text-xs leading-5 text-[#647089]">
+              Keputusan ini merupakan hasil peninjauan tim TrustX berdasarkan
+              informasi dan bukti yang tersedia.
+            </p>
+          </div>
+        </>
+      )}
+
+      {/* BUTTON TUTUP */}
+      <button
+        type="button"
+        onClick={tutupPopupHasil}
+        className="mt-6 w-full rounded-xl bg-[#162350] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#2a3c75]"
+      >
+        Tutup
+      </button>
+    </div>
+  </div>
+)}
 
       {/* MOBILE NAV */}
       <nav className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-3 border-t border-[#e3e7f0] bg-white/95 px-3 pb-[env(safe-area-inset-bottom)] pt-2 backdrop-blur-lg md:hidden">

@@ -301,16 +301,17 @@ export default function NotificationBell() {
                   </button>
                 ))
               )}
-            </div>
-
-            {/* Footer */}
-            <button
+               <button
               type="button"
               onClick={() => setOpen(false)}
               className="w-full border-t border-[#edf0f6] px-4 py-3 text-center text-xs font-bold text-[#4f6bd8] transition hover:bg-[#f7f9fd]"
             >
               Tutup
             </button>
+            </div>
+
+            {/* Footer */}
+           
           </div>
         </>
       )}

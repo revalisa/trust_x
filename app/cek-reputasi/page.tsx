@@ -26,19 +26,33 @@ type SellerSearchResult = {
   nama_toko: string;
 };
 
+type ReputationSummary = {
+  total_laporan: number;
+  laporan_valid: number;
+  pelapor_valid: number;
+  laporan_dalam_proses: number;
+  laporan_ditolak: number;
+  reputasi: string;
+  terindikasi_penipuan: boolean;
+};
+
 export default function CekReputasiPage() {
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
 
   const [searchType, setSearchType] = useState<SearchType>("whatsapp");
   const [searchValue, setSearchValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [summaryError, setSummaryError] = useState("");
   const [store, setStore] = useState<Store | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
+  const [summary, setSummary] = useState<ReputationSummary | null>(null);
   const [searched, setSearched] = useState(false);
 
-  const router = useRouter();
-
+  // ==========================================
+  // KEMBALI KE BERANDA SESUAI ROLE
+  // ==========================================
   async function handleKembali() {
     const {
       data: { user },
@@ -73,14 +87,17 @@ export default function CekReputasiPage() {
     const value = searchValue.trim();
     const username = value.replace(/^@/, "").trim().toLowerCase();
 
+    // Validasi input
     if (!value) {
       setError(
         searchType === "whatsapp"
           ? "Masukkan nomor WhatsApp terlebih dahulu."
           : "Masukkan username X terlebih dahulu."
       );
+
       setStore(null);
       setReports([]);
+      setSummary(null);
       setSearched(false);
       return;
     }
@@ -89,6 +106,7 @@ export default function CekReputasiPage() {
       setError("Format nomor WhatsApp tidak valid.");
       setStore(null);
       setReports([]);
+      setSummary(null);
       setSearched(false);
       return;
     }
@@ -97,14 +115,17 @@ export default function CekReputasiPage() {
       setError("Username X tidak valid.");
       setStore(null);
       setReports([]);
+      setSummary(null);
       setSearched(false);
       return;
     }
 
     setLoading(true);
     setError("");
+    setSummaryError("");
     setStore(null);
     setReports([]);
+    setSummary(null);
     setSearched(false);
 
     try {
@@ -112,8 +133,6 @@ export default function CekReputasiPage() {
 
       // ==========================================
       // 1. CARI SELLER
-      // WhatsApp menggunakan RPC karena RLS profil pengguna.
-      // Username X menggunakan query yang sudah berjalan.
       // ==========================================
 
       if (searchType === "whatsapp") {
@@ -124,11 +143,53 @@ export default function CekReputasiPage() {
           return;
         }
 
+        // Normalisasi nomor ke format 62 dan 0
+        const nomor62 = nomor.startsWith("0")
+          ? "62" + nomor.slice(1)
+          : nomor.startsWith("62")
+              ? nomor
+              : "62" + nomor;
+
+        const nomor0 = nomor.startsWith("62")
+          ? "0" + nomor.slice(2)
+          : nomor.startsWith("0")
+              ? nomor
+              : "0" + nomor;
+
+        const candidates = Array.from(
+          new Set([nomor, nomor62, nomor0])
+        );
+
+        // Coba beberapa format nomor
+        for (const candidate of candidates) {
+          const { data, error: searchError } = await supabase.rpc(
+            "cari_reputasi_seller",
+            {
+              p_tipe: "whatsapp",
+              p_nilai: candidate,
+            }
+          );
+
+          if (searchError) throw searchError;
+
+          const found = (data as SellerSearchResult[] | null)?.[0];
+
+          if (found) {
+            storeData = {
+              id: found.store_id,
+              nama_toko: found.nama_toko,
+            };
+            break;
+          }
+        }
+      } else {
+        // ==========================================
+        // CARI SELLER X
+        // ==========================================
         const { data, error: searchError } = await supabase.rpc(
-          "cari_reputasi_seller",
+          "cari_reputasi_seller_x",
           {
-            p_tipe: "whatsapp",
-            p_nilai: nomor,
+            p_username: username,
           }
         );
 
@@ -142,106 +203,57 @@ export default function CekReputasiPage() {
             nama_toko: found.nama_toko,
           };
         }
-      } // ==========================================
-// 1. CARI SELLER MENGGUNAKAN RPC
-// ==========================================
-
-if (searchType === "whatsapp") {
-  const nomor = value.replace(/\D/g, "");
-
-  if (nomor.length < 7) {
-    setError("Nomor WhatsApp terlalu pendek.");
-    return;
-  }
-
-  const nomor62 = nomor.startsWith("0")
-    ? "62" + nomor.slice(1)
-    : nomor.startsWith("62")
-      ? nomor
-      : "62" + nomor;
-
-  const nomor0 = nomor.startsWith("62")
-    ? "0" + nomor.slice(2)
-    : nomor.startsWith("0")
-      ? nomor
-      : "0" + nomor;
-
-  const candidates = Array.from(
-    new Set([nomor, nomor62, nomor0])
-  );
-
-  for (const candidate of candidates) {
-    const { data, error: searchError } = await supabase.rpc(
-      "cari_reputasi_seller",
-      {
-        p_tipe: "whatsapp",
-        p_nilai: candidate,
       }
-    );
-
-    if (searchError) throw searchError;
-
-    const found = (data as SellerSearchResult[] | null)?.[0];
-
-    if (found) {
-      storeData = {
-        id: found.store_id,
-        nama_toko: found.nama_toko,
-      };
-      break;
-    }
-  }
-} else {
-  const { data, error: searchError } = await supabase.rpc(
-    "cari_reputasi_seller_x",
-    {
-      p_username: username,
-    }
-  );
-
-  if (searchError) throw searchError;
-
-  const found = (data as SellerSearchResult[] | null)?.[0];
-
-  if (found) {
-    storeData = {
-      id: found.store_id,
-      nama_toko: found.nama_toko,
-    };
-  }
-}
 
       // ==========================================
       // 2. SELLER TIDAK DITEMUKAN
       // ==========================================
-
       if (!storeData) {
         setError("Akun tidak ditemukan di database TrustX.");
         setSearched(true);
         return;
       }
 
-      // ==========================================
-      // 3. SIMPAN SELLER YANG DITEMUKAN
-      // ==========================================
-
       setStore(storeData);
 
       // ==========================================
-      // 4. AMBIL LAPORAN
-      // Laporan kosong bukan berarti akun tidak ditemukan.
+      // 3. AMBIL DAFTAR LAPORAN & RINGKASAN
       // ==========================================
-
-      const { data: reportData, error: rpcError } = await supabase.rpc(
-        "cek_reputasi_laporan",
-        {
+      const [reportResult, summaryResult] = await Promise.all([
+        supabase.rpc("cek_reputasi_laporan", {
           p_penjual_id: storeData.id,
+        }),
+        supabase.rpc("ringkasan_reputasi_seller", {
+          p_penjual_id: storeData.id,
+        }),
+      ]);
+
+      // Error pengambilan daftar laporan
+      if (reportResult.error) {
+        throw reportResult.error;
+      }
+
+      // Simpan daftar laporan
+      setReports((reportResult.data || []) as Report[]);
+
+      // Error ringkasan reputasi ditangani secara terpisah
+      if (summaryResult.error) {
+        console.error("Ringkasan reputasi error:", summaryResult.error);
+        setSummaryError(
+          "Ringkasan reputasi belum dapat dimuat. Daftar laporan tetap ditampilkan."
+        );
+      } else {
+        const summaryData = (
+          summaryResult.data as ReputationSummary[] | null
+        )?.[0];
+
+        setSummary(summaryData || null);
+
+        if (!summaryData) {
+          setSummaryError("Data ringkasan reputasi tidak tersedia.");
         }
-      );
+      }
 
-      if (rpcError) throw rpcError;
-
-      setReports((reportData || []) as Report[]);
       setSearched(true);
     } catch (err) {
       console.error("Cek reputasi error:", err);
@@ -249,6 +261,11 @@ if (searchType === "whatsapp") {
       setError(
         "Terjadi kesalahan saat mengecek reputasi. Silakan coba kembali."
       );
+
+      setStore(null);
+      setReports([]);
+      setSummary(null);
+      setSearched(false);
     } finally {
       setLoading(false);
     }
@@ -261,12 +278,14 @@ if (searchType === "whatsapp") {
     setSearchValue("");
     setStore(null);
     setReports([]);
+    setSummary(null);
     setError("");
+    setSummaryError("");
     setSearched(false);
   }
 
   // ==========================================
-  // STATISTIK LAPORAN
+  // STATISTIK STATUS LAPORAN
   // ==========================================
   const statusCount = {
     menunggu: reports.filter((r) => r.status_laporan === "menunggu").length,
@@ -275,6 +294,9 @@ if (searchType === "whatsapp") {
     ditolak: reports.filter((r) => r.status_laporan === "ditolak").length,
   };
 
+  // ==========================================
+  // LABEL STATUS
+  // ==========================================
   function statusLabel(status: string) {
     switch (status) {
       case "menunggu":
@@ -290,6 +312,9 @@ if (searchType === "whatsapp") {
     }
   }
 
+  // ==========================================
+  // STYLE STATUS
+  // ==========================================
   function statusStyle(status: string) {
     switch (status) {
       case "menunggu":
@@ -305,6 +330,35 @@ if (searchType === "whatsapp") {
     }
   }
 
+  // ==========================================
+  // STYLE REPUTASI
+  // ==========================================
+  const reputationStyle = summary?.terindikasi_penipuan
+    ? {
+        container: "border-red-200 bg-red-50",
+        icon: "bg-red-100 text-red-600",
+        title: "text-red-700",
+        description: "text-red-600",
+      }
+    : summary?.pelapor_valid && summary.pelapor_valid > 0
+      ? {
+          container: "border-amber-200 bg-amber-50",
+          icon: "bg-amber-100 text-amber-600",
+          title: "text-amber-700",
+          description: "text-amber-700",
+        }
+      : {
+          container: "border-emerald-200 bg-emerald-50",
+          icon: "bg-emerald-100 text-emerald-600",
+          title: "text-emerald-700",
+          description: "text-emerald-700",
+        };
+
+  // ==========================================
+  // LABEL REPUTASI
+  // ==========================================
+  const reputationLabel = summary?.reputasi || "Belum tersedia";
+
   return (
     <main className="min-h-screen bg-[#f5f7fc] text-[#172033]">
       {/* HEADER */}
@@ -312,12 +366,13 @@ if (searchType === "whatsapp") {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
             <Image
-                          src="/assets/images/logo-trustx.svg"
-                          alt="Logo TrustX"
-                          width={42}
-                          height={42}
-                          priority
-                        />
+              src="/assets/images/logo-trustx.svg"
+              alt="Logo TrustX"
+              width={42}
+              height={42}
+              priority
+            />
+
             <div>
               <p className="text-lg font-extrabold tracking-tight text-[#162350]">
                 TrustX
@@ -360,16 +415,18 @@ if (searchType === "whatsapp") {
             </p>
 
             <div className="mt-5 flex flex-wrap gap-2">
-              {["Informasi komunitas", "Transaksi lebih aman", "Transparansi"].map(
-                (item) => (
-                  <span
-                    key={item}
-                    className="rounded-lg border border-white/10 bg-white/10 px-3 py-2 text-xs font-medium text-white/90"
-                  >
-                    ✓ {item}
-                  </span>
-                )
-              )}
+              {[
+                "Informasi komunitas",
+                "Transaksi lebih aman",
+                "Transparansi",
+              ].map((item) => (
+                <span
+                  key={item}
+                  className="rounded-lg border border-white/10 bg-white/10 px-3 py-2 text-xs font-medium text-white/90"
+                >
+                  ✓ {item}
+                </span>
+              ))}
             </div>
           </div>
         </section>
@@ -457,7 +514,9 @@ if (searchType === "whatsapp") {
                       : "Contoh: toko_online"
                   }
                   className={`w-full rounded-xl border border-[#e1e7f0] bg-[#fbfcff] py-3.5 text-sm text-[#162350] outline-none transition placeholder:text-[#a0a9ba] focus:border-[#4f6bd8] focus:ring-4 focus:ring-[#4f6bd8]/10 ${
-                    searchType === "whatsapp" ? "pl-12 pr-4" : "pl-10 pr-4"
+                    searchType === "whatsapp"
+                      ? "pl-12 pr-4"
+                      : "pl-10 pr-4"
                   }`}
                 />
               </div>
@@ -515,7 +574,9 @@ if (searchType === "whatsapp") {
           )}
         </section>
 
-        {/* HASIL */}
+        {/* ==========================================
+            HASIL
+        ========================================== */}
         {searched && store && !loading && (
           <section className="mt-8">
             {/* HASIL HEADER */}
@@ -562,7 +623,9 @@ if (searchType === "whatsapp") {
                     {store.nama_toko}
                   </h3>
                   <p className="mt-2 break-all text-sm text-[#647089]">
-                    {searchType === "whatsapp" ? "WhatsApp: " : "Username X: "}
+                    {searchType === "whatsapp"
+                      ? "WhatsApp: "
+                      : "Username X: "}
                     {searchValue}
                   </p>
                   <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#eef2ff] px-3 py-1 text-xs font-bold text-[#4f6bd8]">
@@ -573,7 +636,145 @@ if (searchType === "whatsapp") {
               </div>
             </div>
 
-            {/* TOTAL REPORT */}
+            {/* ==========================================
+                RINGKASAN REPUTASI OTOMATIS
+            ========================================== */}
+            <div
+              className={`mt-4 rounded-2xl border p-5 shadow-sm sm:p-6 ${
+                summary
+                  ? reputationStyle.container
+                  : "border-[#e3e8f2] bg-white"
+              }`}
+            >
+              {summary ? (
+                <>
+                  <div className="flex items-start gap-4">
+                    <div
+                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${reputationStyle.icon}`}
+                    >
+                      {summary.terindikasi_penipuan ? (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-6 w-6"
+                        >
+                          <path d="M12 3 2.8 20h18.4L12 3Z" />
+                          <path d="M12 9v4M12 16h.01" />
+                        </svg>
+                      ) : summary.pelapor_valid > 0 ? (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-6 w-6"
+                        >
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M12 7v5l3 2" />
+                        </svg>
+                      ) : (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          className="h-6 w-6"
+                        >
+                          <path d="m5 12 4 4L19 6" />
+                        </svg>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold uppercase tracking-wider opacity-70">
+                        Status Reputasi
+                      </p>
+
+                      <h3
+                        className={`mt-1 text-xl font-extrabold sm:text-2xl ${reputationStyle.title}`}
+                      >
+                        {reputationLabel}
+                      </h3>
+
+                      <p
+                        className={`mt-2 text-sm leading-6 ${reputationStyle.description}`}
+                      >
+                        {summary.terindikasi_penipuan
+                          ? "Akun ini memiliki sedikitnya 3 pelapor berbeda dengan laporan terverifikasi. Tingkatkan kewaspadaan sebelum bertransaksi."
+                          : summary.pelapor_valid > 0
+                            ? "Terdapat laporan yang telah terverifikasi. Periksa detail dan pertimbangkan risikonya sebelum melakukan transaksi."
+                            : "Belum terdapat laporan yang memenuhi kriteria laporan terverifikasi. Tetap lakukan pemeriksaan sebelum transaksi."}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* STATISTIK VALID */}
+                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl border border-black/5 bg-white/70 p-4">
+                      <p className="text-xs font-semibold text-[#647089]">
+                        Laporan Valid
+                      </p>
+                      <p className="mt-1 text-3xl font-extrabold text-[#162350]">
+                        {summary.laporan_valid}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-black/5 bg-white/70 p-4">
+                      <p className="text-xs font-semibold text-[#647089]">
+                        Pelapor Unik Valid
+                      </p>
+                      <p className="mt-1 text-3xl font-extrabold text-[#162350]">
+                        {summary.pelapor_valid}
+                      </p>
+                    </div>
+
+                    <div className="col-span-2 rounded-xl border border-black/5 bg-white/70 p-4 sm:col-span-1">
+                      <p className="text-xs font-semibold text-[#647089]">
+                        Laporan Dalam Proses
+                      </p>
+                      <p className="mt-1 text-3xl font-extrabold text-[#162350]">
+                        {summary.laporan_dalam_proses}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* KETERANGAN AMBANG */}
+                  <div className="mt-4 rounded-xl border border-black/5 bg-white/60 p-4">
+                    <p className="text-xs leading-5 text-[#586780]">
+                      <strong>Penentuan reputasi:</strong> reputasi dihitung
+                      berdasarkan jumlah pelapor unik dengan laporan valid.
+                      Indikasi kuat ditampilkan apabila terdapat minimal 3
+                      pelapor unik dengan laporan terverifikasi.
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3 className="font-extrabold text-[#162350]">
+                    Ringkasan Reputasi Belum Tersedia
+                  </h3>
+                  <p className="mt-2 text-sm leading-6 text-[#647089]">
+                    Daftar laporan berhasil dimuat, tetapi ringkasan reputasi
+                    belum dapat ditampilkan.
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* ERROR RINGKASAN */}
+            {summaryError && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <p className="text-sm leading-6 text-amber-800">
+                  {summaryError}
+                </p>
+              </div>
+            )}
+
+            {/* ==========================================
+                TOTAL LAPORAN KOMUNITAS
+            ========================================== */}
             <div className="mt-4 rounded-2xl border border-[#e3e8f2] bg-white p-5 shadow-sm sm:p-6">
               <p className="text-sm font-semibold text-[#647089]">
                 Total laporan komunitas
@@ -627,7 +828,9 @@ if (searchType === "whatsapp") {
               </div>
             </div>
 
-            {/* REPORT LIST */}
+            {/* ==========================================
+                DAFTAR LAPORAN
+            ========================================== */}
             <section className="mt-6">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="text-lg font-extrabold text-[#162350]">
@@ -655,6 +858,7 @@ if (searchType === "whatsapp") {
                   <h4 className="mt-4 font-extrabold text-[#162350]">
                     Belum ada laporan komunitas
                   </h4>
+
                   <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#8490a5]">
                     Saat ini belum ditemukan laporan yang tercatat untuk akun
                     tersebut di TrustX. Tetap berhati-hati dan lakukan verifikasi
@@ -693,14 +897,14 @@ if (searchType === "whatsapp") {
                           <circle cx="12" cy="12" r="9" />
                           <path d="M12 7v5l3 2" />
                         </svg>
-                        {new Date(report.tanggal_dibuat).toLocaleDateString(
-                          "id-ID",
-                          {
-                            day: "numeric",
-                            month: "long",
-                            year: "numeric",
-                          }
-                        )}
+
+                        {new Date(
+                          report.tanggal_dibuat
+                        ).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })}
                       </div>
                     </article>
                   ))}
@@ -720,11 +924,14 @@ if (searchType === "whatsapp") {
                 <path d="M12 3 2.8 20h18.4L12 3Z" />
                 <path d="M12 9v4M12 16h.01" />
               </svg>
+
               <p className="text-xs leading-6 text-amber-800">
                 <strong>Perhatian:</strong> Laporan merupakan informasi dari
                 komunitas yang dapat menjadi bahan pertimbangan. Laporan bukan
-                bukti mutlak bahwa suatu akun melakukan penipuan. Selalu lakukan
-                verifikasi dan pertimbangan sebelum bertransaksi.
+                bukti mutlak bahwa suatu akun melakukan penipuan. Label
+                reputasi TrustX merupakan ringkasan hasil verifikasi laporan
+                dalam sistem, bukan keputusan hukum. Selalu lakukan verifikasi
+                dan pertimbangan sebelum bertransaksi.
               </p>
             </div>
 

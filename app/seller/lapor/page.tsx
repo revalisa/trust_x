@@ -33,7 +33,7 @@ export default function SellerLaporPage() {
   const supabase = useMemo(() => createClient(), []);
 
   const [userId, setUserId] = useState("");
-  const [username, setUsername] = useState("");
+  const [nama, setnama] = useState("");
   const [namaPemilik, setNamaPemilik] = useState("");
   const [target, setTarget] = useState<ProfilToko | null>(null);
   const [jenis, setJenis] = useState<JenisLaporan>("scam");
@@ -48,7 +48,7 @@ export default function SellerLaporPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [errorUsername, setErrorUsername] = useState("");
+  const [errornama, setErrornama] = useState("");
   const [errorKronologi, setErrorKronologi] = useState("");
   const [errorFiles, setErrorFiles] = useState("");
   const [errorSetuju, setErrorSetuju] = useState("");
@@ -136,18 +136,18 @@ export default function SellerLaporPage() {
   const cariTarget = async () => {
     setError("");
     setSuccess("");
-    setErrorUsername("");
+    setErrornama("");
     setTarget(null);
 
-    const namaToko = username.trim().replace(/^@+/, "");
+    const namaToko = nama.trim().replace(/^@+/, "");
 
     if (!namaToko) {
-      setErrorUsername("Username toko wajib diisi.");
+      setErrornama("nama toko wajib diisi.");
       return;
     }
 
     if (!userId) {
-      setErrorUsername("Sesi login tidak ditemukan. Silakan login ulang.");
+      setErrornama("Sesi login tidak ditemukan. Silakan login ulang.");
       return;
     }
 
@@ -161,25 +161,25 @@ export default function SellerLaporPage() {
         .maybeSingle();
 
       if (queryError) {
-        setErrorUsername(`Gagal mencari toko: ${queryError.message}`);
+        setErrornama(`Gagal mencari toko: ${queryError.message}`);
         return;
       }
 
       if (!data) {
-        setErrorUsername(`Username toko "@${namaToko}" tidak ditemukan.`);
+        setErrornama(`nama toko "@${namaToko}" tidak ditemukan.`);
         return;
       }
 
       if (data.id === userId) {
-        setErrorUsername("Kamu tidak dapat melaporkan toko milik sendiri.");
+        setErrornama("Kamu tidak dapat melaporkan toko milik sendiri.");
         return;
       }
 
       setTarget(data as ProfilToko);
-      setUsername(namaToko);
+      setnama(namaToko);
     } catch (err) {
       console.error("CARI TOKO ERROR:", err);
-      setErrorUsername("Terjadi kesalahan saat mencari username toko.");
+      setErrornama("Terjadi kesalahan saat mencari nama toko.");
     } finally {
       setLoadingTarget(false);
     }
@@ -258,7 +258,7 @@ export default function SellerLaporPage() {
 
     setError("");
     setSuccess("");
-    setErrorUsername("");
+    setErrornama("");
     setErrorKronologi("");
     setErrorFiles("");
     setErrorSetuju("");
@@ -266,7 +266,7 @@ export default function SellerLaporPage() {
     let valid = true;
 
     if (!target) {
-      setErrorUsername("Cari username toko terlebih dahulu.");
+      setErrornama("Cari nama toko terlebih dahulu.");
       valid = false;
     }
 
@@ -478,7 +478,7 @@ export default function SellerLaporPage() {
       // =================================
       setSuccess("Laporan dan gambar bukti berhasil dikirim.");
 
-      setUsername("");
+      setnama("");
       setTarget(null);
       setJenis("scam");
       setKronologi("");
@@ -668,10 +668,10 @@ export default function SellerLaporPage() {
 
             <div className="mt-5">
               <label
-                htmlFor="username"
+                htmlFor="nama"
                 className="mb-2 block text-sm font-bold text-[#172033]"
               >
-                Username Toko <span className="text-red-500">*</span>
+                nama Toko <span className="text-red-500">*</span>
               </label>
 
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -679,14 +679,14 @@ export default function SellerLaporPage() {
                   <span className="text-sm font-bold text-[#667089]">@</span>
 
                   <input
-                    id="username"
-                    name="username_toko"
+                    id="nama"
+                    name="nama_toko"
                     type="text"
-                    value={username}
+                    value={nama}
                     onChange={(e) => {
-                      setUsername(e.target.value.replace(/^@+/, ""));
+                      setnama(e.target.value.replace(/^@+/, ""));
                       setTarget(null);
-                      setErrorUsername("");
+                      setErrornama("");
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
@@ -694,7 +694,7 @@ export default function SellerLaporPage() {
                         void cariTarget();
                       }
                     }}
-                    placeholder="username_toko"
+                    placeholder="nama_toko"
                     autoComplete="off"
                     disabled={submitting}
                     className="h-12 min-w-0 flex-1 bg-transparent pl-2 text-sm font-semibold outline-none placeholder:font-normal placeholder:text-[#9aa3b5] disabled:opacity-60"
@@ -704,7 +704,7 @@ export default function SellerLaporPage() {
                 <button
                   type="button"
                   onClick={() => void cariTarget()}
-                  disabled={loadingTarget || submitting || !username.trim()}
+                  disabled={loadingTarget || submitting || !nama.trim()}
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#162350] px-5 text-sm font-bold text-white! transition hover:bg-[#22346b] disabled:cursor-not-allowed disabled:opacity-50"
                   style={{ color: "#ffffff" }}
                 >
@@ -712,14 +712,14 @@ export default function SellerLaporPage() {
                 </button>
               </div>
 
-              {errorUsername && (
+              {errornama && (
                 <p className="mt-2 text-sm font-medium text-red-600">
-                  {errorUsername}
+                  {errornama}
                 </p>
               )}
 
               <p className="mt-2 text-xs text-[#667089]">
-                Cari menggunakan username toko, bukan nama lengkap pemilik.
+                Cari menggunakan nama toko, bukan nama lengkap pemilik.
               </p>
             </div>
 
@@ -743,7 +743,7 @@ export default function SellerLaporPage() {
                     </h3>
 
                     <p className="wrap-break-word text-sm font-semibold text-[#4f6bd8]">
-                      @{target.nama_toko || "username_toko"}
+                      @{target.nama_toko || "nama_toko"}
                     </p>
 
                     <p className="mt-1 text-xs text-[#667089]">
@@ -755,8 +755,8 @@ export default function SellerLaporPage() {
                     type="button"
                     onClick={() => {
                       setTarget(null);
-                      setUsername("");
-                      setErrorUsername("");
+                      setnama("");
+                      setErrornama("");
                     }}
                     disabled={submitting}
                     className="rounded-xl border border-[#dbe3ff] bg-white px-3 py-2 text-xs font-bold text-[#405ec7] hover:bg-blue-50 disabled:opacity-50"
@@ -768,7 +768,7 @@ export default function SellerLaporPage() {
                 <div className="grid grid-cols-1 gap-2 border-t border-[#dbe3ff] p-4 sm:grid-cols-2">
                   <TargetInfo label="Nama Pengguna" value={target.nama_lengkap} />
                   <TargetInfo
-                    label="Username Toko"
+                    label="nama Toko"
                     value={target.nama_toko ? `@${target.nama_toko}` : null}
                   />
                   <TargetInfo label="Nomor WhatsApp" value={target.nomor_telepon} />
@@ -778,7 +778,7 @@ export default function SellerLaporPage() {
                 <div className="flex gap-3 border-t border-green-200 bg-green-50 p-4 text-sm leading-6 text-green-800">
                   <span className="text-lg">ⓘ</span>
                   <p>
-                    <strong>Identitas terkonfirmasi.</strong> Username toko
+                    <strong>Identitas terkonfirmasi.</strong> nama toko
                     berhasil dicocokkan dengan data profil. Ini bukan
                     jaminan reputasi atau keamanan transaksi.
                   </p>
