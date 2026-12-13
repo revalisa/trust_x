@@ -723,7 +723,7 @@ export default function CekReputasiPage() {
 
                     <div className="rounded-xl border border-black/5 bg-white/70 p-4">
                       <p className="text-xs font-semibold text-[#647089]">
-                        Pelapor Unik Valid
+                        Pelapor Valid
                       </p>
                       <p className="mt-1 text-3xl font-extrabold text-[#162350]">
                         {summary.pelapor_valid}
