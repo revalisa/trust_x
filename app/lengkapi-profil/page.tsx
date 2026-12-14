@@ -11,7 +11,7 @@ import {
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type AccountRole = "buyer" | "seller";
+type jenis_akun = "buyer" | "seller";
 
 type Store = {
   nama_toko: string;
@@ -25,7 +25,7 @@ export default function LengkapiProfilPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [role, setRole] = useState<AccountRole>("buyer");
+  const [jenis_akun, setjenis_akun] = useState<jenis_akun | null>(null);
 
   const [form, setForm] = useState({
     nama_lengkap: "",
@@ -67,8 +67,8 @@ export default function LengkapiProfilPage() {
           return;
         }
 
-        // Role selalu dibaca dari database.
-        // Jangan mengambil role dari URL atau metadata.
+        // jenis_akun selalu dibaca dari database.
+        // Jangan mengambil jenis_akun dari URL atau metadata.
         if (
           profile.jenis_akun !== "buyer" &&
           profile.jenis_akun !== "seller"
@@ -99,7 +99,7 @@ export default function LengkapiProfilPage() {
 
         if (!active) return;
 
-        setRole(profile.jenis_akun);
+        setjenis_akun(profile.jenis_akun);
 
         setForm({
           nama_lengkap:
@@ -163,7 +163,7 @@ export default function LengkapiProfilPage() {
       return;
     }
 
-    if (role === "seller") {
+    if (jenis_akun === "seller") {
       if (!/^[a-zA-Z0-9_]{3,30}$/.test(form.nama_toko.trim())) {
         setError(
           "Nama toko harus 3–30 karakter dan hanya boleh menggunakan huruf, angka, atau underscore."
@@ -185,8 +185,8 @@ export default function LengkapiProfilPage() {
         return;
       }
 
-      // Ambil role terbaru dari database sebelum menyimpan.
-      // Jangan percaya role dari state atau URL sebagai sumber otoritas.
+      // Ambil jenis_akun terbaru dari database sebelum menyimpan.
+      // Jangan percaya jenis_akun dari state atau URL sebagai sumber otoritas.
       const { data: currentProfile, error: currentProfileError } =
         await supabase
           .from("profil_pengguna")
@@ -215,16 +215,16 @@ export default function LengkapiProfilPage() {
         return;
       }
 
-      // Jika role database berbeda dari role yang sedang ditampilkan,
+      // Jika jenis_akun database berbeda dari jenis_akun yang sedang ditampilkan,
       // hentikan proses agar data tidak tersimpan ke jenis akun yang salah.
-      if (currentProfile.jenis_akun !== role) {
+      if (currentProfile.jenis_akun !== jenis_akun) {
         throw new Error(
           "Jenis akun berubah. Muat ulang halaman sebelum melanjutkan."
         );
       }
 
       // Seller: simpan data toko terlebih dahulu.
-      if (role === "seller") {
+      if (jenis_akun === "seller") {
         const storeData = {
           id: user.id,
           nama_lengkap: form.nama_lengkap.trim(),
@@ -255,7 +255,7 @@ export default function LengkapiProfilPage() {
         .from("profil_pengguna")
         .update(profileData)
         .eq("id", user.id)
-        .eq("jenis_akun", role)
+        .eq("jenis_akun", jenis_akun)
         .eq("profil_lengkap", false)
         .select("id")
         .maybeSingle();
@@ -268,7 +268,7 @@ export default function LengkapiProfilPage() {
         );
       }
 
-      // Metadata hanya untuk informasi tambahan, bukan sumber role utama.
+      // Metadata hanya untuk informasi tambahan, bukan sumber jenis_akun utama.
       const { error: metadataError } = await supabase.auth.updateUser({
         data: {
           full_name: form.nama_lengkap.trim(),
@@ -281,7 +281,7 @@ export default function LengkapiProfilPage() {
         console.warn("Metadata tidak berhasil diperbarui:", metadataError);
       }
 
-      router.replace(role === "seller" ? "/seller" : "/buyer");
+      router.replace(jenis_akun === "seller" ? "/seller" : "/buyer");
       router.refresh();
     } catch (err: unknown) {
       console.error("Gagal menyimpan profil:", err);
@@ -331,7 +331,7 @@ export default function LengkapiProfilPage() {
 
         <div className="mb-6 rounded-lg bg-blue-50 p-4">
           <p className="text-sm font-medium text-blue-800">
-            Jenis akun: {role === "seller" ? "Penjual" : "Pembeli"}
+            Jenis akun: {jenis_akun === "seller" ? "Penjual" : "Pembeli"}
           </p>
           <p className="mt-1 text-xs text-blue-700">
             Informasi akun Google kamu akan digunakan untuk mengisi sebagian
@@ -393,7 +393,7 @@ export default function LengkapiProfilPage() {
             />
           </div>
 
-          {role === "seller" && (
+          {jenis_akun === "seller" && (
             <>
               <div className="border-t border-gray-200 pt-5">
                 <h2 className="text-lg font-semibold text-gray-900">
