@@ -1,7 +1,6 @@
 
 "use client";
 
-// <<<<<<< HEAD
 import {
   useCallback,
   useEffect,

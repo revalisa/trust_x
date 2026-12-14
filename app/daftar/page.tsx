@@ -29,106 +29,131 @@ export default function DaftarPage() {
   const [success, setSuccess] = useState(false);
 
   // DAFTAR EMAIL & PASSWORD
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setMessage("");
-    setSuccess(false);
+  
+async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    if (password.length < 8) {
-      setMessage("Password minimal 8 karakter.");
-      return;
-    }
+  if (loading) return;
 
-    if (password !== confirmPassword) {
-      setMessage("Konfirmasi password tidak sama.");
-      return;
-    }
+  setMessage("");
+  setSuccess(false);
 
-    if (role === "seller" && !storeName.trim()) {
-      setMessage("Nama toko wajib diisi.");
-      return;
-    }
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedUsername = username_x.trim().replace(/^@/, "");
+  const normalizedPhone = phone.trim();
 
-    setLoading(true);
-
-    try {
-      // Pastikan pendaftaran tidak memakai session user lama
-      const { data: currentSession } = await supabase.auth.getSession();
-
-      if (currentSession.session) {
-        await supabase.auth.signOut();
-      }
-
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim().toLowerCase(),
-        password,
-        options: {
-            data: {
-              full_name: fullName.trim(),
-              role,
-              username_x: username_x.trim().replace(/^@/, ""),
-              phone: phone.trim(),
-              store_name: role === "seller" ? storeName.trim() : "",
-            },
-          },
-      });
-
-      if (error) {
-        setMessage(error.message);
-        return;
-      }
-
-      if (!data.user) {
-        setMessage("Pendaftaran gagal. Silakan coba kembali.");
-        return;
-      }
-
-      // Jika session otomatis terbentuk, logout agar user wajib login
-      if (data.session) {
-        await supabase.auth.signOut();
-      }
-
-      setSuccess(true);
-      setMessage(
-        data.session
-          ? "Pendaftaran berhasil! Silakan login menggunakan akun yang baru dibuat."
-          : "Pendaftaran berhasil! Silakan login. Jika konfirmasi email diwajibkan, cek email kamu terlebih dahulu."
-      );
-
-      // Tidak masuk dashboard setelah daftar
-      router.replace("/login?registered=true");
-      router.refresh();
-    } catch (error) {
-      console.error("Signup error:", error);
-      setMessage("Terjadi kesalahan saat mendaftar.");
-    } finally {
-      setLoading(false);
-    }
+  if (!fullName.trim() || !normalizedEmail ||
+      !normalizedUsername || !normalizedPhone) {
+    setMessage("Semua data wajib diisi.");
+    return;
   }
 
-  // LOGIN / DAFTAR GOOGLE
-  async function signInWithGoogle() {
-    setMessage("");
-    setLoading(true);
+  if (password.length < 8) {
+    setMessage("Password minimal 8 karakter.");
+    return;
+  }
 
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+  if (password !== confirmPassword) {
+    setMessage("Konfirmasi password tidak sama.");
+    return;
+  }
+
+  if (role === "seller" && !storeName.trim()) {
+    setMessage("Nama toko wajib diisi.");
+    return;
+  }
+
+  setLoading(true);
+
+  try {
+    const { data, error } = await supabase.auth.signUp({
+      email: normalizedEmail,
+      password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        data: {
+          full_name: fullName.trim(),
+          role,
+          username_x: normalizedUsername,
+          phone: normalizedPhone,
+          store_name: role === "seller" ? storeName.trim() : "",
         },
-      });
+      },
+    });
 
-      if (error) {
-        setMessage(error.message);
-        setLoading(false);
-      }
-    } catch (error) {
-      console.error(error);
+    if (error) {
+      console.error("Signup error:", error.message);
+      setMessage(error.message);
+      return;
+    }
+
+    if (!data.user) {
+      setMessage("Pendaftaran gagal. Silakan coba kembali.");
+      return;
+    }
+
+    setSuccess(true);
+    setMessage(
+      data.session
+        ? "Pendaftaran berhasil. Silakan masuk ke akun kamu."
+        : "Pendaftaran berhasil. Silakan periksa email untuk konfirmasi akun."
+    );
+
+    // Tidak perlu signOut sebelum membuat akun.
+    // Jika konfirmasi email aktif, pengguna harus
+    // mengonfirmasi email sebelum login.
+
+    router.replace("/login?registered=true");
+    router.refresh();
+
+  } catch (error) {
+    console.error("Signup error:", error);
+    setMessage("Terjadi kesalahan saat mendaftar.");
+  } finally {
+    setLoading(false);
+  }
+}
+
+
+  // LOGIN / DAFTAR GOOGLE
+  
+async function signInWithGoogle() {
+  if (loading) return;
+
+  setMessage("");
+  setLoading(true);
+
+  try {
+    const redirectUrl = new URL(
+      "/auth/callback",
+      window.location.origin
+    );
+
+    // Mengirim pilihan role ke callback
+    redirectUrl.searchParams.set("role", role);
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: redirectUrl.toString(),
+      },
+    });
+
+    if (error) {
+      console.error("Google OAuth error:", error.message);
       setMessage("Gagal menghubungkan akun Google.");
       setLoading(false);
     }
+
+    // Jangan setLoading(false) ketika OAuth berhasil,
+    // karena browser akan diarahkan ke Google.
+
+  } catch (error) {
+    console.error("Google OAuth error:", error);
+    setMessage("Terjadi kesalahan saat menghubungkan Google.");
+    setLoading(false);
   }
+}
   return (
     <main className="min-h-screen bg-[#f4f6fa] flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-2xl bg-white p-7 shadow-lg sm:p-9">
