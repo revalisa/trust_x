@@ -219,36 +219,36 @@ export default function LoginPage() {
   // ==========================================
   // LOGIN GOOGLE DAN X
   // ==========================================
-  async function handleOAuth(provider: "google") {
-    if (loading || checkingSession) return;
+  
+async function handleOAuth(provider: "google") {
+  if (loading || checkingSession) return;
 
-    setMessage("");
-    setLoading(true);
+  setMessage("");
+  setLoading(true);
 
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+  try {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback`,
+        queryParams: {
+          access_type: "offline",
+          prompt: "select_account",
         },
-      });
+      },
+    });
 
-      if (error) {
-        console.error(`${provider} OAuth error:`, error.message);
-
-        setMessage(
-            "Gagal menghubungkan Google. Silakan coba kembali."
-        );
-
-        setLoading(false);
-      }
-    } catch (error) {
-      console.error("OAuth error:", error);
-
-      setMessage("Terjadi kesalahan saat menghubungkan akun.");
+    if (error) {
+      console.error("Google OAuth error:", error.message);
+      setMessage("Gagal menghubungkan Google. Silakan coba kembali.");
       setLoading(false);
     }
+  } catch (error) {
+    console.error("Google OAuth error:", error);
+    setMessage("Terjadi kesalahan saat menghubungkan akun.");
+    setLoading(false);
   }
+}
 
   // ==========================================
   // TAMPILAN LOGIN

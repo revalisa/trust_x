@@ -4,13 +4,11 @@
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 type Role = "buyer" | "seller";
 
 export default function DaftarPage() {
-  const router = useRouter();
   const supabase = createClient();
 
   const [fullName, setFullName] = useState("");
@@ -41,11 +39,37 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
   const normalizedEmail = email.trim().toLowerCase();
   const normalizedUsername = username_x.trim().replace(/^@/, "");
   const normalizedPhone = phone.trim();
+  const normalizedStoreName = storeName.trim();
 
-  if (!fullName.trim() || !normalizedEmail ||
-      !normalizedUsername || !normalizedPhone) {
+  if (
+    !fullName.trim() ||
+    !normalizedEmail ||
+    !normalizedUsername ||
+    !normalizedPhone
+  ) {
     setMessage("Semua data wajib diisi.");
     return;
+  }
+
+  if (!/^[a-zA-Z0-9_]{1,15}$/.test(normalizedUsername)) {
+    setMessage(
+      "Username X hanya boleh menggunakan huruf, angka, dan underscore (maksimal 15 karakter)."
+    );
+    return;
+  }
+
+  if (role === "seller") {
+    if (!normalizedStoreName) {
+      setMessage("Nama toko wajib diisi.");
+      return;
+    }
+
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(normalizedStoreName)) {
+      setMessage(
+        "Nama toko harus terdiri dari 3–30 karakter, hanya menggunakan huruf, angka, dan underscore."
+      );
+      return;
+    }
   }
 
   if (password.length < 8) {
@@ -58,25 +82,29 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     return;
   }
 
-  if (role === "seller" && !storeName.trim()) {
-    setMessage("Nama toko wajib diisi.");
-    return;
-  }
-
   setLoading(true);
 
   try {
+    const callbackUrl = new URL(
+      "/auth/callback",
+      window.location.origin
+    );
+
+    callbackUrl.searchParams.set("intent", "signup");
+    callbackUrl.searchParams.set("role", role);
+
     const { data, error } = await supabase.auth.signUp({
       email: normalizedEmail,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        emailRedirectTo: callbackUrl.toString(),
         data: {
           full_name: fullName.trim(),
           role,
           username_x: normalizedUsername,
           phone: normalizedPhone,
-          store_name: role === "seller" ? storeName.trim() : "",
+          store_name:
+            role === "seller" ? normalizedStoreName : "",
         },
       },
     });
@@ -93,19 +121,16 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     }
 
     setSuccess(true);
-    setMessage(
-      data.session
-        ? "Pendaftaran berhasil. Silakan masuk ke akun kamu."
-        : "Pendaftaran berhasil. Silakan periksa email untuk konfirmasi akun."
-    );
 
-    // Tidak perlu signOut sebelum membuat akun.
-    // Jika konfirmasi email aktif, pengguna harus
-    // mengonfirmasi email sebelum login.
-
-    router.replace("/login?registered=true");
-    router.refresh();
-
+    if (data.session) {
+      setMessage(
+        "Pendaftaran berhasil. Silakan masuk menggunakan akun yang telah dibuat."
+      );
+    } else {
+      setMessage(
+        "Pendaftaran berhasil. Silakan periksa email untuk melakukan konfirmasi akun."
+      );
+    }
   } catch (error) {
     console.error("Signup error:", error);
     setMessage("Terjadi kesalahan saat mendaftar.");
@@ -129,13 +154,19 @@ async function signInWithGoogle() {
       window.location.origin
     );
 
-    // Mengirim pilihan role ke callback
+    // Menandakan bahwa proses ini adalah pendaftaran.
+    redirectUrl.searchParams.set("intent", "signup");
+
+    // Mengirim role yang dipilih saat pendaftaran.
     redirectUrl.searchParams.set("role", role);
 
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
         redirectTo: redirectUrl.toString(),
+        queryParams: {
+          prompt: "select_account",
+        },
       },
     });
 
@@ -144,10 +175,6 @@ async function signInWithGoogle() {
       setMessage("Gagal menghubungkan akun Google.");
       setLoading(false);
     }
-
-    // Jangan setLoading(false) ketika OAuth berhasil,
-    // karena browser akan diarahkan ke Google.
-
   } catch (error) {
     console.error("Google OAuth error:", error);
     setMessage("Terjadi kesalahan saat menghubungkan Google.");
