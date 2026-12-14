@@ -4,9 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
-  const code = searchParams.get("code");
 
-  // Jika authorization code tidak tersedia
+  const code = searchParams.get("code");
+  const intent = searchParams.get("intent");
+  const requestedRole = searchParams.get("role");
+
   if (!code) {
     return NextResponse.redirect(
       new URL("/login?error=auth", origin)
@@ -16,7 +18,7 @@ export async function GET(request: Request) {
   try {
     const supabase = await createClient();
 
-    // 1. Tukar OAuth code menjadi session
+    // 1. Tukar authorization code menjadi session.
     const { error: exchangeError } =
       await supabase.auth.exchangeCodeForSession(code);
 
@@ -28,7 +30,7 @@ export async function GET(request: Request) {
       );
     }
 
-    // 2. Ambil data pengguna
+    // 2. Ambil pengguna yang berhasil login.
     const { data: userData, error: userError } =
       await supabase.auth.getUser();
 
@@ -40,7 +42,7 @@ export async function GET(request: Request) {
 
     const user = userData.user;
 
-    // 3. Periksa profil pengguna
+    // 3. Ambil profil yang sudah tersimpan.
     const { data: profile, error: profileError } =
       await supabase
         .from("profil_pengguna")
@@ -48,7 +50,6 @@ export async function GET(request: Request) {
         .eq("id", user.id)
         .maybeSingle();
 
-    // 4. Jika terjadi kesalahan database
     if (profileError) {
       console.error("Profile database error:", profileError.message);
 
@@ -57,14 +58,40 @@ export async function GET(request: Request) {
       );
     }
 
-    // 5. Jika pengguna belum mempunyai profil
+    // 4. Jika proses adalah PENDAFTARAN,
+    // arahkan ke halaman melengkapi profil.
+    if (intent === "signup") {
+      if (
+        requestedRole !== "buyer" &&
+        requestedRole !== "seller"
+      ) {
+        return NextResponse.redirect(
+          new URL("/daftar?error=invalid_role", origin)
+        );
+      }
+
+      const completeProfileUrl = new URL(
+        "/lengkapi-profil",
+        origin
+      );
+
+      completeProfileUrl.searchParams.set(
+        "role",
+        requestedRole
+      );
+
+      return NextResponse.redirect(completeProfileUrl);
+    }
+
+    // 5. Jika proses adalah LOGIN,
+    // profil wajib sudah tersedia.
     if (!profile) {
       return NextResponse.redirect(
-        new URL("/lengkapi-profil", origin)
+        new URL("/login?error=profile_not_found", origin)
       );
     }
 
-    // 6. Arahkan berdasarkan jenis akun
+    // 6. Login diarahkan berdasarkan role tersimpan.
     if (profile.jenis_akun === "buyer") {
       return NextResponse.redirect(
         new URL("/buyer", origin)
@@ -77,7 +104,6 @@ export async function GET(request: Request) {
       );
     }
 
-    // 7. Jika role tidak valid
     return NextResponse.redirect(
       new URL("/login?error=role", origin)
     );
