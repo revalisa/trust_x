@@ -402,7 +402,7 @@ async function signInWithGoogle() {
             disabled={loading}
             className="flex w-full justify-center rounded-lg border border-gray-300 py-3 text-sm font-semibold text-[#162350] transition hover:bg-gray-50 disabled:opacity-60"
           >
-            Daftar / Masuk via Google
+            Daftar via Google
           </button>
         </form>
 
