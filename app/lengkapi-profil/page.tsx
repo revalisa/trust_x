@@ -1,15 +1,26 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 type AccountRole = "buyer" | "seller";
 
+type Store = {
+  nama_toko: string;
+  deskripsi_toko: string | null;
+};
+
 export default function LengkapiProfilPage() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -25,6 +36,8 @@ export default function LengkapiProfilPage() {
   });
 
   useEffect(() => {
+    let active = true;
+
     async function loadProfile() {
       try {
         const {
@@ -37,65 +50,93 @@ export default function LengkapiProfilPage() {
           return;
         }
 
-        const params = new URLSearchParams(window.location.search);
-        const requestedRole = params.get("role");
-
         const { data: profile, error: profileError } = await supabase
           .from("profil_pengguna")
-          .select("*")
+          .select(
+            "id, nama_lengkap, jenis_akun, nomor_telepon, email, username_x, profil_lengkap"
+          )
           .eq("id", user.id)
           .maybeSingle();
 
         if (profileError) throw profileError;
 
-        const metadataRole = user.user_metadata?.role;
+        if (!profile) {
+          setError(
+            "Profil akun tidak ditemukan. Silakan hubungi administrator."
+          );
+          return;
+        }
 
-        const selectedRole =
-          requestedRole === "seller" || requestedRole === "buyer"
-            ? requestedRole
-            : metadataRole === "seller" || metadataRole === "buyer"
-              ? metadataRole
-              : profile?.jenis_akun === "seller"
-                ? "seller"
-                : "buyer";
+        // Role selalu dibaca dari database.
+        // Jangan mengambil role dari URL atau metadata.
+        if (
+          profile.jenis_akun !== "buyer" &&
+          profile.jenis_akun !== "seller"
+        ) {
+          setError("Jenis akun tidak valid.");
+          return;
+        }
 
-        setRole(selectedRole);
+        if (profile.profil_lengkap) {
+          router.replace(
+            profile.jenis_akun === "seller" ? "/seller" : "/buyer"
+          );
+          return;
+        }
 
-        const { data: store, error: storeError } = await supabase
-          .from("profil_toko")
-          .select("*")
-          .eq("id", user.id)
-          .maybeSingle();
+        let store: Store | null = null;
 
-        if (storeError) throw storeError;
+        if (profile.jenis_akun === "seller") {
+          const { data: storeData, error: storeError } = await supabase
+            .from("profil_toko")
+            .select("nama_toko, deskripsi_toko")
+            .eq("id", user.id)
+            .maybeSingle();
+
+          if (storeError) throw storeError;
+          store = storeData;
+        }
+
+        if (!active) return;
+
+        setRole(profile.jenis_akun);
 
         setForm({
           nama_lengkap:
-            profile?.nama_lengkap ||
+            profile.nama_lengkap ||
             user.user_metadata?.full_name ||
             user.user_metadata?.name ||
             "",
           nomor_telepon:
-            profile?.nomor_telepon ||
+            profile.nomor_telepon ||
             user.user_metadata?.phone ||
             "",
-          username_x: profile?.username_x || "",
+          username_x: profile.username_x || "",
           nama_toko: store?.nama_toko || "",
           deskripsi_toko: store?.deskripsi_toko || "",
         });
       } catch (err) {
         console.error("Gagal memuat profil:", err);
-        setError("Gagal memuat data profil. Silakan muat ulang halaman.");
+
+        if (active) {
+          setError(
+            "Gagal memuat data profil. Silakan muat ulang halaman."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     loadProfile();
+
+    return () => {
+      active = false;
+    };
   }, [router, supabase]);
 
   function handleChange(
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+    e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) {
     const { name, value } = e.target;
 
@@ -111,6 +152,14 @@ export default function LengkapiProfilPage() {
 
     if (!form.nama_lengkap.trim()) {
       setError("Nama lengkap wajib diisi.");
+      return;
+    }
+
+    if (
+      form.username_x.trim() &&
+      !/^@?[a-zA-Z0-9_]{1,15}$/.test(form.username_x.trim())
+    ) {
+      setError("Format username X tidak valid.");
       return;
     }
 
@@ -136,21 +185,45 @@ export default function LengkapiProfilPage() {
         return;
       }
 
-      const profileData = {
-        id: user.id,
-        nama_lengkap: form.nama_lengkap.trim(),
-        jenis_akun: role,
-        nomor_telepon: form.nomor_telepon.trim() || null,
-        email: user.email || null,
-        username_x: form.username_x.trim() || null,
-      };
+      // Ambil role terbaru dari database sebelum menyimpan.
+      // Jangan percaya role dari state atau URL sebagai sumber otoritas.
+      const { data: currentProfile, error: currentProfileError } =
+        await supabase
+          .from("profil_pengguna")
+          .select("jenis_akun, profil_lengkap")
+          .eq("id", user.id)
+          .maybeSingle();
 
-      const { error: saveProfileError } = await supabase
-        .from("profil_pengguna")
-        .upsert(profileData, { onConflict: "id" });
+      if (currentProfileError) throw currentProfileError;
 
-      if (saveProfileError) throw saveProfileError;
+      if (!currentProfile) {
+        throw new Error("Profil pengguna tidak ditemukan.");
+      }
 
+      if (
+        currentProfile.jenis_akun !== "buyer" &&
+        currentProfile.jenis_akun !== "seller"
+      ) {
+        throw new Error("Jenis akun tidak valid.");
+      }
+
+      // Jika profil ternyata sudah lengkap, jangan menulis ulang.
+      if (currentProfile.profil_lengkap) {
+        router.replace(
+          currentProfile.jenis_akun === "seller" ? "/seller" : "/buyer"
+        );
+        return;
+      }
+
+      // Jika role database berbeda dari role yang sedang ditampilkan,
+      // hentikan proses agar data tidak tersimpan ke jenis akun yang salah.
+      if (currentProfile.jenis_akun !== role) {
+        throw new Error(
+          "Jenis akun berubah. Muat ulang halaman sebelum melanjutkan."
+        );
+      }
+
+      // Seller: simpan data toko terlebih dahulu.
       if (role === "seller") {
         const storeData = {
           id: user.id,
@@ -159,27 +232,54 @@ export default function LengkapiProfilPage() {
           deskripsi_toko: form.deskripsi_toko.trim(),
           nomor_telepon: form.nomor_telepon.trim() || null,
           email: user.email || null,
-          username_x: form.username_x.trim() || null,
+          username_x: form.username_x.trim().replace(/^@/, "") || null,
         };
 
-        const { error: saveStoreError } = await supabase
+        const { error: storeError } = await supabase
           .from("profil_toko")
           .upsert(storeData, { onConflict: "id" });
 
-        if (saveStoreError) throw saveStoreError;
+        if (storeError) throw storeError;
       }
 
-      await supabase.auth.updateUser({
+      // Update profil tanpa menyentuh jenis_akun.
+      const profileData = {
+        nama_lengkap: form.nama_lengkap.trim(),
+        nomor_telepon: form.nomor_telepon.trim() || null,
+        email: user.email || null,
+        username_x: form.username_x.trim().replace(/^@/, "") || null,
+        profil_lengkap: true,
+      };
+
+      const { data: updatedProfile, error: profileError } = await supabase
+        .from("profil_pengguna")
+        .update(profileData)
+        .eq("id", user.id)
+        .eq("jenis_akun", role)
+        .eq("profil_lengkap", false)
+        .select("id")
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (!updatedProfile) {
+        throw new Error(
+          "Profil tidak berhasil diperbarui. Muat ulang halaman dan coba kembali."
+        );
+      }
+
+      // Metadata hanya untuk informasi tambahan, bukan sumber role utama.
+      const { error: metadataError } = await supabase.auth.updateUser({
         data: {
           full_name: form.nama_lengkap.trim(),
-          role,
           phone: form.nomor_telepon.trim(),
-          username_x: form.username_x.trim(),
-          ...(role === "seller"
-            ? { store_name: form.nama_toko.trim() }
-            : {}),
+          username_x: form.username_x.trim().replace(/^@/, ""),
         },
       });
+
+      if (metadataError) {
+        console.warn("Metadata tidak berhasil diperbarui:", metadataError);
+      }
 
       router.replace(role === "seller" ? "/seller" : "/buyer");
       router.refresh();
@@ -191,9 +291,15 @@ export default function LengkapiProfilPage() {
           ? err.message
           : "Terjadi kesalahan saat menyimpan profil.";
 
-      if (message.toLowerCase().includes("username_x")) {
+      if (
+        message.toLowerCase().includes("username_x") ||
+        message.toLowerCase().includes("profil_pengguna_username_x_key")
+      ) {
         setError("Username X tersebut sudah digunakan akun lain.");
-      } else if (message.toLowerCase().includes("nama_toko")) {
+      } else if (
+        message.toLowerCase().includes("nama_toko") ||
+        message.toLowerCase().includes("profil_toko_nama_toko_key")
+      ) {
         setError("Nama toko tersebut sudah digunakan akun lain.");
       } else {
         setError(message);

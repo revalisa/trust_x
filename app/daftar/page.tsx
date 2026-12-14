@@ -93,11 +93,19 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     callbackUrl.searchParams.set("intent", "signup");
     callbackUrl.searchParams.set("role", role);
 
-    const { data, error } = await supabase.auth.signUp({
-      email: normalizedEmail,
-      password,
-      options: {
-        emailRedirectTo: callbackUrl.toString(),
+   const redirectUrl = new URL(
+  "/auth/callback",
+  window.location.origin
+);
+
+redirectUrl.searchParams.set("intent", "signup");
+redirectUrl.searchParams.set("role", role);
+
+const { data, error } = await supabase.auth.signUp({
+  email: normalizedEmail,
+  password,
+  options: {
+    emailRedirectTo: redirectUrl.toString(),
         data: {
           full_name: fullName.trim(),
           role,
@@ -143,42 +151,24 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
   // LOGIN / DAFTAR GOOGLE
   
 async function signInWithGoogle() {
-  if (loading) return;
+  const redirectUrl = new URL(
+    "/auth/callback",
+    window.location.origin
+  );
 
-  setMessage("");
-  setLoading(true);
+  redirectUrl.searchParams.set("intent", "signup");
+  redirectUrl.searchParams.set("role", role);
 
-  try {
-    const redirectUrl = new URL(
-      "/auth/callback",
-      window.location.origin
-    );
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: redirectUrl.toString(),
+    },
+  });
 
-    // Menandakan bahwa proses ini adalah pendaftaran.
-    redirectUrl.searchParams.set("intent", "signup");
-
-    // Mengirim role yang dipilih saat pendaftaran.
-    redirectUrl.searchParams.set("role", role);
-
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: redirectUrl.toString(),
-        queryParams: {
-          prompt: "select_account",
-        },
-      },
-    });
-
-    if (error) {
-      console.error("Google OAuth error:", error.message);
-      setMessage("Gagal menghubungkan akun Google.");
-      setLoading(false);
-    }
-  } catch (error) {
-    console.error("Google OAuth error:", error);
-    setMessage("Terjadi kesalahan saat menghubungkan Google.");
-    setLoading(false);
+  if (error) {
+    console.error("Google signup error:", error.message);
+    setMessage("Terjadi kesalahan saat mendaftar dengan Google.");
   }
 }
   return (
