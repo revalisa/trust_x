@@ -435,7 +435,7 @@ async function handleSave(e: FormEvent<HTMLFormElement>) {
                 TrustX
               </h1>
               <p className="text-[11px] font-medium text-[#8992a7]">
-                Seller Workspace
+                Seller WORKSPACE
               </p>
             </div>
           </Link>

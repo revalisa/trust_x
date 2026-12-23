@@ -538,7 +538,7 @@ export default function ProfilBuyerPage() {
           )}
 
           {/* PROFILE CARD */}
-          <section className="mb-6 overflow-hidden rounded-2xl border border-[#e3e7f0] bg-white shadow-sm">
+          <section className="mb-6 overflow-hidden rounded-[28px] border border-[#e4e9f3] bg-white shadow-lg shadow-[#162350]/5">
             {/* COVER */}
             <div className="relative z-0 h-28 overflow-hidden bg-linear-to-br from-[#162350] via-[#22346b] to-[#4f6bd8] sm:h-36">
               <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full border border-white/10" />
@@ -561,22 +561,21 @@ export default function ProfilBuyerPage() {
             </div>
 
             {/* PROFILE BODY */}
-            <div className="px-5 pb-6 sm:px-7">
+            <div className="px-5 pb-7 sm:px-8">
               <div className="-mt-10 flex flex-col gap-4 sm:-mt-11 sm:flex-row sm:items-end sm:justify-between">
-                <div className="flex w-full min-w-0 items-end gap-3 sm:gap-4">
-
+                <div className="flex min-w-0 items-end gap-3 sm:gap-4">
                   {/* AVATAR */}
-                  <div className="relative z-20 flex h-20 w-20 shrink-0 items-center justify-center rounded-[22px] border-4 border-white bg-linear-to-br from-[#4f6bd8] to-[#162350] text-3xl font-extrabold uppercase text-white shadow-lg sm:h-24 sm:w-24 sm:rounded-[26px] sm:text-4xl">
+                  <div className="flex h-24 w-24 shrink-0 z-20 items-center justify-center rounded-[22px] border-4 border-white bg-linear-to-br from-[#4f6bd8] to-[#162350] text-3xl font-extrabold uppercase text-white shadow-lg sm:h-28 sm:w-28 sm:rounded-[28px] sm:text-4xl">
                     {initial}
                   </div>
 
                 {/* BUYER IDENTITY */}
-                <div className="min-w-0 flex-1 pb-1">
-                  <h1 className="w-full text-xl capitalize font-extrabold tracking-tight leading-snug text-[#162350] break-all sm:text-2xl">
+               <div className="min-w-0 pb-1 z-0">
+                    <h2 className="wrap-break-word text-xl font-extrabold capitalize tracking-tight text-[#162350] sm:text-2xl">
                     {profil.nama_lengkap || "Buyer TrustX"}
-                  </h1>
+                  </h2>
 
-                  <p className="mt-1 w-full break-all text-xs text-[#667089] sm:text-sm">
+                  <p className="mt-1 break-all text-xs text-[#667089] sm:text-sm">
                     {profil.email || "Email belum ditambahkan"}
                   </p>
               </div>
@@ -654,10 +653,9 @@ export default function ProfilBuyerPage() {
                 </span>
               </div>
             </div>
-          </section>
-
+          </section>       
           {/* BUYER SUMMARY */}
-          <section className="mb-6 rounded-2xl border border-[#e3e7f0] bg-white p-5 shadow-sm sm:p-6">
+          <section className="mb-6 rounded-[28px] border border-[#e4e9f3] bg-white p-5 shadow-sm transition hover:shadow-md sm:p-6">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eef2ff] text-[#4f6bd8]">
                 <svg
@@ -667,8 +665,9 @@ export default function ProfilBuyerPage() {
                   strokeWidth="1.8"
                   className="h-5 w-5"
                 >
-                  <path d="M5 4h14v16H5z" />
-                  <path d="M8 8h8M8 12h8M8 16h5" />
+                  <path d="M3 10h18l-2-6H5l-2 6Z" />
+                  <path d="M4 10v10h16V10" />
+                  <path d="M9 20v-6h6v6" />
                 </svg>
               </div>
               <div>
@@ -680,6 +679,7 @@ export default function ProfilBuyerPage() {
                 </p>
               </div>
             </div>
+
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {/* REPORT COUNT */}
