@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -11,12 +10,34 @@ import {
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type jenis_akun = "buyer" | "seller";
+type AccountRole = "buyer" | "seller";
 
 type Store = {
   nama_toko: string;
   deskripsi_toko: string | null;
 };
+
+type Profile = {
+  id: string;
+  nama_lengkap: string | null;
+  jenis_akun: string;
+  nomor_telepon: string | null;
+  email: string | null;
+  username_x: string | null;
+  profil_lengkap: boolean;
+};
+
+const initialForm = {
+  nama_lengkap: "",
+  nomor_telepon: "",
+  username_x: "",
+  nama_toko: "",
+  deskripsi_toko: "",
+};
+
+function normalizeUsername(value: string) {
+  return value.trim().replace(/^@+/, "");
+}
 
 export default function LengkapiProfilPage() {
   const router = useRouter();
@@ -25,16 +46,11 @@ export default function LengkapiProfilPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [jenis_akun, setjenis_akun] = useState<jenis_akun | null>(null);
+  const [role, setRole] = useState<AccountRole | null>(null);
 
-  const [form, setForm] = useState({
-    nama_lengkap: "",
-    nomor_telepon: "",
-    username_x: "",
-    nama_toko: "",
-    deskripsi_toko: "",
-  });
+  const [form, setForm] = useState(initialForm);
 
+  // Memuat profil pengguna dari database.
   useEffect(() => {
     let active = true;
 
@@ -50,33 +66,34 @@ export default function LengkapiProfilPage() {
           return;
         }
 
-        const { data: profile, error: profileError } = await supabase
-          .from("profil_pengguna")
-          .select(
-            "id, nama_lengkap, jenis_akun, nomor_telepon, email, username_x, profil_lengkap"
-          )
-          .eq("id", user.id)
-          .maybeSingle();
+        const { data: profileData, error: profileError } =
+          await supabase
+            .from("profil_pengguna")
+            .select(
+              "id, nama_lengkap, jenis_akun, nomor_telepon, email, username_x, profil_lengkap"
+            )
+            .eq("id", user.id)
+            .maybeSingle();
 
         if (profileError) throw profileError;
 
-        if (!profile) {
-          setError(
+        if (!profileData) {
+          throw new Error(
             "Profil akun tidak ditemukan. Silakan hubungi administrator."
           );
-          return;
         }
 
-        // jenis_akun selalu dibaca dari database.
-        // Jangan mengambil jenis_akun dari URL atau metadata.
+        const profile = profileData as Profile;
+
+        // Role hanya boleh berasal dari database.
         if (
           profile.jenis_akun !== "buyer" &&
           profile.jenis_akun !== "seller"
         ) {
-          setError("Jenis akun tidak valid.");
-          return;
+          throw new Error("Jenis akun tidak valid.");
         }
 
+        // Jika profil sudah lengkap, langsung arahkan ke dashboard.
         if (profile.profil_lengkap) {
           router.replace(
             profile.jenis_akun === "seller" ? "/seller" : "/buyer"
@@ -87,19 +104,21 @@ export default function LengkapiProfilPage() {
         let store: Store | null = null;
 
         if (profile.jenis_akun === "seller") {
-          const { data: storeData, error: storeError } = await supabase
-            .from("profil_toko")
-            .select("nama_toko, deskripsi_toko")
-            .eq("id", user.id)
-            .maybeSingle();
+          const { data: storeData, error: storeError } =
+            await supabase
+              .from("profil_toko")
+              .select("nama_toko, deskripsi_toko")
+              .eq("id", user.id)
+              .maybeSingle();
 
           if (storeError) throw storeError;
+
           store = storeData;
         }
 
         if (!active) return;
 
-        setjenis_akun(profile.jenis_akun);
+        setRole(profile.jenis_akun);
 
         setForm({
           nama_lengkap:
@@ -120,11 +139,15 @@ export default function LengkapiProfilPage() {
 
         if (active) {
           setError(
-            "Gagal memuat data profil. Silakan muat ulang halaman."
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat data profil. Silakan muat ulang halaman."
           );
         }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
@@ -148,23 +171,32 @@ export default function LengkapiProfilPage() {
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+
+    if (saving) return;
+
     setError("");
 
-    if (!form.nama_lengkap.trim()) {
+    const namaLengkap = form.nama_lengkap.trim();
+    const nomorTelepon = form.nomor_telepon.trim();
+    const usernameX = normalizeUsername(form.username_x);
+    const namaToko = form.nama_toko.trim();
+    const deskripsiToko = form.deskripsi_toko.trim();
+
+    if (!namaLengkap) {
       setError("Nama lengkap wajib diisi.");
       return;
     }
 
     if (
-      form.username_x.trim() &&
-      !/^@?[a-zA-Z0-9_]{1,15}$/.test(form.username_x.trim())
+      usernameX &&
+      !/^[a-zA-Z0-9_]{1,15}$/.test(usernameX)
     ) {
       setError("Format username X tidak valid.");
       return;
     }
 
-    if (jenis_akun === "seller") {
-      if (!/^[a-zA-Z0-9_]{3,30}$/.test(form.nama_toko.trim())) {
+    if (role === "seller") {
+      if (!/^[a-zA-Z0-9_]{3,30}$/.test(namaToko)) {
         setError(
           "Nama toko harus 3–30 karakter dan hanya boleh menggunakan huruf, angka, atau underscore."
         );
@@ -172,9 +204,15 @@ export default function LengkapiProfilPage() {
       }
     }
 
+    if (!role) {
+      setError("Jenis akun tidak ditemukan. Silakan muat ulang halaman.");
+      return;
+    }
+
     setSaving(true);
 
     try {
+      // Pastikan pengguna masih login.
       const {
         data: { user },
         error: authError,
@@ -185,8 +223,7 @@ export default function LengkapiProfilPage() {
         return;
       }
 
-      // Ambil jenis_akun terbaru dari database sebelum menyimpan.
-      // Jangan percaya jenis_akun dari state atau URL sebagai sumber otoritas.
+      // Ambil role terbaru dari database.
       const { data: currentProfile, error: currentProfileError } =
         await supabase
           .from("profil_pengguna")
@@ -207,58 +244,63 @@ export default function LengkapiProfilPage() {
         throw new Error("Jenis akun tidak valid.");
       }
 
-      // Jika profil ternyata sudah lengkap, jangan menulis ulang.
+      // Jangan menulis ulang profil yang sudah lengkap.
       if (currentProfile.profil_lengkap) {
         router.replace(
-          currentProfile.jenis_akun === "seller" ? "/seller" : "/buyer"
+          currentProfile.jenis_akun === "seller"
+            ? "/seller"
+            : "/buyer"
         );
         return;
       }
 
-      // Jika jenis_akun database berbeda dari jenis_akun yang sedang ditampilkan,
-      // hentikan proses agar data tidak tersimpan ke jenis akun yang salah.
-      if (currentProfile.jenis_akun !== jenis_akun) {
+      // Pastikan role tidak berubah selama halaman dibuka.
+      if (currentProfile.jenis_akun !== role) {
         throw new Error(
-          "Jenis akun berubah. Muat ulang halaman sebelum melanjutkan."
+          "Jenis akun berubah. Silakan muat ulang halaman."
         );
       }
 
-      // Seller: simpan data toko terlebih dahulu.
-      if (jenis_akun === "seller") {
+      // Simpan informasi toko terlebih dahulu untuk Seller.
+      // Upsert membuat proses ini aman untuk dicoba ulang.
+      if (role === "seller") {
         const storeData = {
           id: user.id,
-          nama_lengkap: form.nama_lengkap.trim(),
-          nama_toko: form.nama_toko.trim(),
-          deskripsi_toko: form.deskripsi_toko.trim(),
-          nomor_telepon: form.nomor_telepon.trim() || null,
+          nama_lengkap: namaLengkap,
+          nama_toko: namaToko,
+          deskripsi_toko: deskripsiToko,
+          nomor_telepon: nomorTelepon || null,
           email: user.email || null,
-          username_x: form.username_x.trim().replace(/^@/, "") || null,
+          username_x: usernameX || null,
         };
 
         const { error: storeError } = await supabase
           .from("profil_toko")
-          .upsert(storeData, { onConflict: "id" });
+          .upsert(storeData, {
+            onConflict: "id",
+          });
 
         if (storeError) throw storeError;
       }
 
-      // Update profil tanpa menyentuh jenis_akun.
+      // Perbarui profil pengguna tanpa mengubah jenis_akun.
       const profileData = {
-        nama_lengkap: form.nama_lengkap.trim(),
-        nomor_telepon: form.nomor_telepon.trim() || null,
+        nama_lengkap: namaLengkap,
+        nomor_telepon: nomorTelepon || null,
         email: user.email || null,
-        username_x: form.username_x.trim().replace(/^@/, "") || null,
+        username_x: usernameX || null,
         profil_lengkap: true,
       };
 
-      const { data: updatedProfile, error: profileError } = await supabase
-        .from("profil_pengguna")
-        .update(profileData)
-        .eq("id", user.id)
-        .eq("jenis_akun", jenis_akun)
-        .eq("profil_lengkap", false)
-        .select("id")
-        .maybeSingle();
+      const { data: updatedProfile, error: profileError } =
+        await supabase
+          .from("profil_pengguna")
+          .update(profileData)
+          .eq("id", user.id)
+          .eq("jenis_akun", role)
+          .eq("profil_lengkap", false)
+          .select("id")
+          .maybeSingle();
 
       if (profileError) throw profileError;
 
@@ -268,20 +310,25 @@ export default function LengkapiProfilPage() {
         );
       }
 
-      // Metadata hanya untuk informasi tambahan, bukan sumber jenis_akun utama.
+      // Perbarui metadata Google sebagai informasi tambahan.
+      // Metadata bukan sumber utama role pengguna.
       const { error: metadataError } = await supabase.auth.updateUser({
         data: {
-          full_name: form.nama_lengkap.trim(),
-          phone: form.nomor_telepon.trim(),
-          username_x: form.username_x.trim().replace(/^@/, ""),
+          full_name: namaLengkap,
+          phone: nomorTelepon,
+          username_x: usernameX,
         },
       });
 
       if (metadataError) {
-        console.warn("Metadata tidak berhasil diperbarui:", metadataError);
+        console.warn(
+          "Metadata tidak berhasil diperbarui:",
+          metadataError.message
+        );
       }
 
-      router.replace(jenis_akun === "seller" ? "/seller" : "/buyer");
+      // Arahkan berdasarkan role yang sudah diverifikasi.
+      router.replace(role === "seller" ? "/seller" : "/buyer");
       router.refresh();
     } catch (err: unknown) {
       console.error("Gagal menyimpan profil:", err);
@@ -291,14 +338,33 @@ export default function LengkapiProfilPage() {
           ? err.message
           : "Terjadi kesalahan saat menyimpan profil.";
 
+      const errorCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? String(err.code)
+          : "";
+
+      const errorText = message.toLowerCase();
+
       if (
-        message.toLowerCase().includes("username_x") ||
-        message.toLowerCase().includes("profil_pengguna_username_x_key")
+        errorCode === "23505" &&
+        (errorText.includes("username_x") ||
+          errorText.includes("profil_pengguna_username_x_key"))
       ) {
         setError("Username X tersebut sudah digunakan akun lain.");
       } else if (
-        message.toLowerCase().includes("nama_toko") ||
-        message.toLowerCase().includes("profil_toko_nama_toko_key")
+        errorCode === "23505" &&
+        (errorText.includes("nama_toko") ||
+          errorText.includes("profil_toko_nama_toko_key"))
+      ) {
+        setError("Nama toko tersebut sudah digunakan akun lain.");
+      } else if (
+        errorText.includes("username_x") ||
+        errorText.includes("profil_pengguna_username_x_key")
+      ) {
+        setError("Username X tersebut sudah digunakan akun lain.");
+      } else if (
+        errorText.includes("nama_toko") ||
+        errorText.includes("profil_toko_nama_toko_key")
       ) {
         setError("Nama toko tersebut sudah digunakan akun lain.");
       } else {
@@ -317,6 +383,31 @@ export default function LengkapiProfilPage() {
     );
   }
 
+  // Jangan tampilkan formulir jika profil atau role tidak valid.
+  if (!role) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-lg">
+          <h1 className="text-xl font-bold text-gray-900">
+            Profil tidak dapat dimuat
+          </h1>
+
+          <p className="mt-3 text-sm text-red-600">
+            {error || "Data akun tidak tersedia."}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => router.replace("/login")}
+            className="mt-6 w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white hover:bg-blue-700"
+          >
+            Kembali ke Login
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-10">
       <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-lg sm:p-8">
@@ -324,6 +415,7 @@ export default function LengkapiProfilPage() {
           <h1 className="text-2xl font-bold text-gray-900">
             Lengkapi Profil TrustX
           </h1>
+
           <p className="mt-2 text-sm text-gray-500">
             Lengkapi informasi akun sebelum mulai menggunakan TrustX.
           </p>
@@ -331,11 +423,12 @@ export default function LengkapiProfilPage() {
 
         <div className="mb-6 rounded-lg bg-blue-50 p-4">
           <p className="text-sm font-medium text-blue-800">
-            Jenis akun: {jenis_akun === "seller" ? "Penjual" : "Pembeli"}
+            Jenis akun: {role === "seller" ? "Penjual" : "Pembeli"}
           </p>
+
           <p className="mt-1 text-xs text-blue-700">
-            Informasi akun Google kamu akan digunakan untuk mengisi sebagian
-            data secara otomatis.
+            Informasi akun Google kamu akan digunakan untuk mengisi
+            sebagian data secara otomatis.
           </p>
         </div>
 
@@ -347,13 +440,15 @@ export default function LengkapiProfilPage() {
             >
               Nama lengkap *
             </label>
+
             <input
               id="nama_lengkap"
               name="nama_lengkap"
               value={form.nama_lengkap}
               onChange={handleChange}
               required
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              disabled={saving}
+              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
               placeholder="Masukkan nama lengkap"
             />
           </div>
@@ -365,13 +460,15 @@ export default function LengkapiProfilPage() {
             >
               Nomor telepon
             </label>
+
             <input
               id="nomor_telepon"
               name="nomor_telepon"
               type="tel"
               value={form.nomor_telepon}
               onChange={handleChange}
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              disabled={saving}
+              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
               placeholder="Contoh: 081234567890"
             />
           </div>
@@ -383,22 +480,29 @@ export default function LengkapiProfilPage() {
             >
               Username X
             </label>
+
             <input
               id="username_x"
               name="username_x"
               value={form.username_x}
               onChange={handleChange}
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              disabled={saving}
+              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
               placeholder="@username"
             />
+
+            <p className="mt-1 text-xs text-gray-500">
+              Masukkan username tanpa spasi.
+            </p>
           </div>
 
-          {jenis_akun === "seller" && (
+          {role === "seller" && (
             <>
               <div className="border-t border-gray-200 pt-5">
                 <h2 className="text-lg font-semibold text-gray-900">
                   Informasi Toko
                 </h2>
+
                 <p className="mt-1 text-sm text-gray-500">
                   Informasi ini akan ditampilkan pada profil penjual.
                 </p>
@@ -411,6 +515,7 @@ export default function LengkapiProfilPage() {
                 >
                   Nama toko *
                 </label>
+
                 <input
                   id="nama_toko"
                   name="nama_toko"
@@ -421,9 +526,11 @@ export default function LengkapiProfilPage() {
                   maxLength={30}
                   pattern="[a-zA-Z0-9_]{3,30}"
                   title="Gunakan 3–30 karakter berupa huruf, angka, atau underscore."
-                  className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  disabled={saving}
+                  className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
                   placeholder="Contoh: toko_online_123"
                 />
+
                 <p className="mt-1 text-xs text-gray-500">
                   Gunakan huruf, angka, dan underscore. Tanpa spasi.
                 </p>
@@ -436,13 +543,15 @@ export default function LengkapiProfilPage() {
                 >
                   Deskripsi toko
                 </label>
+
                 <textarea
                   id="deskripsi_toko"
                   name="deskripsi_toko"
                   value={form.deskripsi_toko}
                   onChange={handleChange}
                   rows={4}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  disabled={saving}
+                  className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
                   placeholder="Ceritakan tentang toko kamu..."
                 />
               </div>
@@ -450,7 +559,10 @@ export default function LengkapiProfilPage() {
           )}
 
           {error && (
-            <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+            <div
+              role="alert"
+              className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+            >
               {error}
             </div>
           )}
