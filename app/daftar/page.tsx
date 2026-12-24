@@ -85,14 +85,6 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
   setLoading(true);
 
   try {
-    const callbackUrl = new URL(
-      "/auth/callback",
-      window.location.origin
-    );
-
-    callbackUrl.searchParams.set("intent", "signup");
-    callbackUrl.searchParams.set("role", role);
-
    const redirectUrl = new URL(
   "/auth/callback",
   window.location.origin
