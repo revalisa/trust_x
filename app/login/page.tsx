@@ -15,6 +15,11 @@ import { createClient } from "@/lib/supabase/client";
 
 type Role = "buyer" | "seller";
 
+type Profile = {
+  jenis_akun: Role;
+  profil_lengkap: boolean | null;
+};
+
 export default function LoginPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -27,11 +32,19 @@ export default function LoginPage() {
   const [checkingSession, setCheckingSession] = useState(true);
 
   // ==========================================
-  // REDIRECT DASHBOARD SESUAI ROLE
+  // REDIRECT BERDASARKAN ROLE DAN STATUS PROFIL
   // ==========================================
-  const redirectDashboard = useCallback(
-    (role: Role) => {
-      const destination = role === "buyer" ? "/buyer" : "/seller";
+  const redirectUser = useCallback(
+    (profile: Profile) => {
+      if (profile.profil_lengkap !== true) {
+        router.replace("/lengkapi-profil");
+        router.refresh();
+        return;
+      }
+
+      const destination =
+        profile.jenis_akun === "seller" ? "/seller" : "/buyer";
+
       router.replace(destination);
       router.refresh();
     },
@@ -39,9 +52,9 @@ export default function LoginPage() {
   );
 
   // ==========================================
-  // CEK USER DAN PROFIL
+  // AMBIL ROLE DAN STATUS PROFIL DARI DATABASE
   // ==========================================
-  const getUserRole = useCallback(async (): Promise<Role> => {
+  const getUserProfile = useCallback(async (): Promise<Profile> => {
     const { data: userData, error: userError } =
       await supabase.auth.getUser();
 
@@ -51,7 +64,7 @@ export default function LoginPage() {
 
     const { data: profile, error: profileError } = await supabase
       .from("profil_pengguna")
-      .select("jenis_akun")
+      .select("jenis_akun, profil_lengkap")
       .eq("id", userData.user.id)
       .maybeSingle();
 
@@ -71,7 +84,10 @@ export default function LoginPage() {
       throw new Error("Role akun tidak valid.");
     }
 
-    return profile.jenis_akun as Role;
+    return {
+      jenis_akun: profile.jenis_akun as Role,
+      profil_lengkap: profile.profil_lengkap,
+    };
   }, [supabase]);
 
   // ==========================================
@@ -86,15 +102,18 @@ export default function LoginPage() {
 
         if (error) {
           console.error("Session error:", error.message);
+          if (active) {
+            setMessage("Gagal memeriksa sesi. Silakan login kembali.");
+          }
           return;
         }
 
         if (!data.session) return;
 
-        const role = await getUserRole();
+        const profile = await getUserProfile();
 
         if (active) {
-          redirectDashboard(role);
+          redirectUser(profile);
         }
       } catch (error) {
         if (!active) return;
@@ -106,7 +125,8 @@ export default function LoginPage() {
 
         if (
           errorMessage === "Profil akun belum ditemukan." ||
-          errorMessage === "Role akun tidak valid."
+          errorMessage === "Role akun tidak valid." ||
+          errorMessage === "Sesi login tidak valid."
         ) {
           await supabase.auth.signOut();
         }
@@ -123,7 +143,6 @@ export default function LoginPage() {
           setMessage(
             "Gagal memeriksa sesi akun. Silakan coba login kembali."
           );
-          await supabase.auth.signOut();
         }
       } finally {
         if (active) {
@@ -137,7 +156,7 @@ export default function LoginPage() {
     return () => {
       active = false;
     };
-  }, [getUserRole, redirectDashboard, supabase]);
+  }, [getUserProfile, redirectUser, supabase]);
 
   // ==========================================
   // LOGIN EMAIL DAN PASSWORD
@@ -169,27 +188,29 @@ export default function LoginPage() {
         console.error("Login error:", loginError.message);
 
         if (
-          loginError.message.toLowerCase().includes("email not confirmed")
+          loginError.message
+            .toLowerCase()
+            .includes("email not confirmed")
         ) {
           setMessage(
             "Email kamu belum diverifikasi. Silakan periksa kotak masuk email."
           );
         } else if (
-          loginError.message.toLowerCase().includes("invalid login credentials")
+          loginError.message
+            .toLowerCase()
+            .includes("invalid login credentials")
         ) {
           setMessage("Email atau kata sandi salah.");
         } else {
-          setMessage(
-            "Login gagal. Periksa data akun dan coba kembali."
-          );
+          setMessage("Login gagal. Periksa data akun dan coba kembali.");
         }
 
         return;
       }
 
-      const role = await getUserRole();
+      const profile = await getUserProfile();
 
-      redirectDashboard(role);
+      redirectUser(profile);
     } catch (error) {
       console.error("Login verification error:", error);
 
@@ -217,38 +238,37 @@ export default function LoginPage() {
   }
 
   // ==========================================
-  // LOGIN GOOGLE DAN X
+  // LOGIN GOOGLE
   // ==========================================
-  
-async function handleOAuth(provider: "google") {
-  if (loading || checkingSession) return;
+  async function handleOAuth(provider: "google") {
+    if (loading || checkingSession) return;
 
-  setMessage("");
-  setLoading(true);
+    setMessage("");
+    setLoading(true);
 
-  try {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-        queryParams: {
-          access_type: "offline",
-          prompt: "select_account",
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: {
+            access_type: "offline",
+            prompt: "select_account",
+          },
         },
-      },
-    });
+      });
 
-    if (error) {
-      console.error("Google OAuth error:", error.message);
-      setMessage("Gagal menghubungkan Google. Silakan coba kembali.");
+      if (error) {
+        console.error("Google OAuth error:", error.message);
+        setMessage("Gagal menghubungkan Google. Silakan coba kembali.");
+        setLoading(false);
+      }
+    } catch (error) {
+      console.error("Google OAuth error:", error);
+      setMessage("Terjadi kesalahan saat menghubungkan akun.");
       setLoading(false);
     }
-  } catch (error) {
-    console.error("Google OAuth error:", error);
-    setMessage("Terjadi kesalahan saat menghubungkan akun.");
-    setLoading(false);
   }
-}
 
   // ==========================================
   // TAMPILAN LOGIN
@@ -267,6 +287,7 @@ async function handleOAuth(provider: "google") {
             priority
           />
         </div>
+
         <h1 className="text-center text-3xl font-bold text-[#162350]">
           Masuk ke Akun
         </h1>
@@ -276,12 +297,14 @@ async function handleOAuth(provider: "google") {
           sebelum transfer.
         </p>
 
+        {/* FORM LOGIN */}
         <form
           id="loginForm"
           className="form-stack mt-8 space-y-5"
           noValidate
           onSubmit={handleSubmit}
         >
+          {/* EMAIL */}
           <div className="field">
             <label
               htmlFor="loginEmail"
@@ -399,16 +422,15 @@ async function handleOAuth(provider: "google") {
           <span className="h-px flex-1 bg-gray-200" />
         </div>
 
-        {/* LOGIN SOSIAL */}
+        {/* LOGIN GOOGLE */}
         <div className="socials space-y-3">
-
           <button
             type="button"
             onClick={() => handleOAuth("google")}
             disabled={loading || checkingSession}
             className="btn out flex w-full justify-center rounded-lg border border-gray-300 py-3 text-sm font-semibold text-[#162350] transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Memproses..." : "MASUK via Google"}
+            {loading ? "Memproses..." : "MASUK dengan Google"}
           </button>
         </div>
 
