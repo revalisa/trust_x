@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -27,7 +28,15 @@ type Profile = {
   profil_lengkap: boolean;
 };
 
-const initialForm = {
+type FormData = {
+  nama_lengkap: string;
+  nomor_telepon: string;
+  username_x: string;
+  nama_toko: string;
+  deskripsi_toko: string;
+};
+
+const initialForm: FormData = {
   nama_lengkap: "",
   nomor_telepon: "",
   username_x: "",
@@ -47,10 +56,9 @@ export default function LengkapiProfilPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [role, setRole] = useState<AccountRole | null>(null);
+  const [form, setForm] = useState<FormData>(initialForm);
 
-  const [form, setForm] = useState(initialForm);
-
-  // Memuat profil pengguna dari database.
+  // MEMUAT PROFIL
   useEffect(() => {
     let active = true;
 
@@ -85,7 +93,7 @@ export default function LengkapiProfilPage() {
 
         const profile = profileData as Profile;
 
-        // Role hanya boleh berasal dari database.
+        // ROLE HANYA DARI DATABASE
         if (
           profile.jenis_akun !== "buyer" &&
           profile.jenis_akun !== "seller"
@@ -93,8 +101,8 @@ export default function LengkapiProfilPage() {
           throw new Error("Jenis akun tidak valid.");
         }
 
-        // Jika profil sudah lengkap, langsung arahkan ke dashboard.
-        if (profile.profil_lengkap) {
+        // PROFIL SUDAH LENGKAP
+        if (profile.profil_lengkap === true) {
           router.replace(
             profile.jenis_akun === "seller" ? "/seller" : "/buyer"
           );
@@ -103,6 +111,7 @@ export default function LengkapiProfilPage() {
 
         let store: Store | null = null;
 
+        // AMBIL DATA TOKO SELLER
         if (profile.jenis_akun === "seller") {
           const { data: storeData, error: storeError } =
             await supabase
@@ -113,26 +122,35 @@ export default function LengkapiProfilPage() {
 
           if (storeError) throw storeError;
 
-          store = storeData;
+          store = storeData as Store | null;
         }
 
         if (!active) return;
 
-        setRole(profile.jenis_akun);
+        const metadata = user.user_metadata ?? {};
+
+        setRole(profile.jenis_akun as AccountRole);
 
         setForm({
           nama_lengkap:
             profile.nama_lengkap ||
-            user.user_metadata?.full_name ||
-            user.user_metadata?.name ||
+            metadata.full_name ||
+            metadata.name ||
             "",
           nomor_telepon:
             profile.nomor_telepon ||
-            user.user_metadata?.phone ||
+            metadata.phone ||
             "",
-          username_x: profile.username_x || "",
-          nama_toko: store?.nama_toko || "",
-          deskripsi_toko: store?.deskripsi_toko || "",
+          username_x:
+            profile.username_x ||
+            metadata.username_x ||
+            "",
+          nama_toko:
+            store?.nama_toko ||
+            metadata.store_name ||
+            "",
+          deskripsi_toko:
+            store?.deskripsi_toko || "",
         });
       } catch (err) {
         console.error("Gagal memuat profil:", err);
@@ -158,6 +176,7 @@ export default function LengkapiProfilPage() {
     };
   }, [router, supabase]);
 
+  // PERUBAHAN INPUT
   function handleChange(
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) {
@@ -169,6 +188,7 @@ export default function LengkapiProfilPage() {
     }));
   }
 
+  // SIMPAN PROFIL
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -195,6 +215,14 @@ export default function LengkapiProfilPage() {
       return;
     }
 
+    if (
+      nomorTelepon &&
+      !/^[0-9+\-\s]{8,20}$/.test(nomorTelepon)
+    ) {
+      setError("Format nomor telepon tidak valid.");
+      return;
+    }
+
     if (role === "seller") {
       if (!/^[a-zA-Z0-9_]{3,30}$/.test(namaToko)) {
         setError(
@@ -212,7 +240,7 @@ export default function LengkapiProfilPage() {
     setSaving(true);
 
     try {
-      // Pastikan pengguna masih login.
+      // PERIKSA LOGIN
       const {
         data: { user },
         error: authError,
@@ -223,7 +251,7 @@ export default function LengkapiProfilPage() {
         return;
       }
 
-      // Ambil role terbaru dari database.
+      // AMBIL ROLE TERBARU
       const { data: currentProfile, error: currentProfileError } =
         await supabase
           .from("profil_pengguna")
@@ -244,8 +272,8 @@ export default function LengkapiProfilPage() {
         throw new Error("Jenis akun tidak valid.");
       }
 
-      // Jangan menulis ulang profil yang sudah lengkap.
-      if (currentProfile.profil_lengkap) {
+      // CEK PROFIL SUDAH LENGKAP
+      if (currentProfile.profil_lengkap === true) {
         router.replace(
           currentProfile.jenis_akun === "seller"
             ? "/seller"
@@ -254,15 +282,14 @@ export default function LengkapiProfilPage() {
         return;
       }
 
-      // Pastikan role tidak berubah selama halaman dibuka.
+      // CEK ROLE TIDAK BERUBAH
       if (currentProfile.jenis_akun !== role) {
         throw new Error(
           "Jenis akun berubah. Silakan muat ulang halaman."
         );
       }
 
-      // Simpan informasi toko terlebih dahulu untuk Seller.
-      // Upsert membuat proses ini aman untuk dicoba ulang.
+      // SIMPAN TOKO SELLER
       if (role === "seller") {
         const storeData = {
           id: user.id,
@@ -283,7 +310,7 @@ export default function LengkapiProfilPage() {
         if (storeError) throw storeError;
       }
 
-      // Perbarui profil pengguna tanpa mengubah jenis_akun.
+      // UPDATE PROFIL PENGGUNA
       const profileData = {
         nama_lengkap: namaLengkap,
         nomor_telepon: nomorTelepon || null,
@@ -310,13 +337,15 @@ export default function LengkapiProfilPage() {
         );
       }
 
-      // Perbarui metadata Google sebagai informasi tambahan.
-      // Metadata bukan sumber utama role pengguna.
+      // UPDATE METADATA SEBAGAI INFORMASI TAMBAHAN
       const { error: metadataError } = await supabase.auth.updateUser({
         data: {
           full_name: namaLengkap,
           phone: nomorTelepon,
           username_x: usernameX,
+          ...(role === "seller"
+            ? { store_name: namaToko }
+            : {}),
         },
       });
 
@@ -327,7 +356,7 @@ export default function LengkapiProfilPage() {
         );
       }
 
-      // Arahkan berdasarkan role yang sudah diverifikasi.
+      // REDIRECT BERDASARKAN ROLE DATABASE
       router.replace(role === "seller" ? "/seller" : "/buyer");
       router.refresh();
     } catch (err: unknown) {
@@ -347,25 +376,17 @@ export default function LengkapiProfilPage() {
 
       if (
         errorCode === "23505" &&
-        (errorText.includes("username_x") ||
-          errorText.includes("profil_pengguna_username_x_key"))
+        errorText.includes("username_x")
       ) {
         setError("Username X tersebut sudah digunakan akun lain.");
       } else if (
         errorCode === "23505" &&
-        (errorText.includes("nama_toko") ||
-          errorText.includes("profil_toko_nama_toko_key"))
+        errorText.includes("nama_toko")
       ) {
         setError("Nama toko tersebut sudah digunakan akun lain.");
-      } else if (
-        errorText.includes("username_x") ||
-        errorText.includes("profil_pengguna_username_x_key")
-      ) {
+      } else if (errorText.includes("username_x")) {
         setError("Username X tersebut sudah digunakan akun lain.");
-      } else if (
-        errorText.includes("nama_toko") ||
-        errorText.includes("profil_toko_nama_toko_key")
-      ) {
+      } else if (errorText.includes("nama_toko")) {
         setError("Nama toko tersebut sudah digunakan akun lain.");
       } else {
         setError(message);
@@ -375,6 +396,7 @@ export default function LengkapiProfilPage() {
     }
   }
 
+  // LOADING
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center">
@@ -383,7 +405,7 @@ export default function LengkapiProfilPage() {
     );
   }
 
-  // Jangan tampilkan formulir jika profil atau role tidak valid.
+  // PROFIL TIDAK VALID
   if (!role) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
@@ -408,9 +430,11 @@ export default function LengkapiProfilPage() {
     );
   }
 
+  // TAMPILAN FORM
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-10">
       <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-lg sm:p-8">
+
         <div className="mb-7 text-center">
           <h1 className="text-2xl font-bold text-gray-900">
             Lengkapi Profil TrustX
@@ -427,12 +451,13 @@ export default function LengkapiProfilPage() {
           </p>
 
           <p className="mt-1 text-xs text-blue-700">
-            Informasi akun Google kamu akan digunakan untuk mengisi
-            sebagian data secara otomatis.
+            Pastikan informasi yang kamu masukkan sudah benar sebelum melanjutkan.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+
+          {/* NAMA LENGKAP */}
           <div>
             <label
               htmlFor="nama_lengkap"
@@ -453,6 +478,7 @@ export default function LengkapiProfilPage() {
             />
           </div>
 
+          {/* NOMOR TELEPON */}
           <div>
             <label
               htmlFor="nomor_telepon"
@@ -473,6 +499,7 @@ export default function LengkapiProfilPage() {
             />
           </div>
 
+          {/* USERNAME X */}
           <div>
             <label
               htmlFor="username_x"
@@ -496,6 +523,7 @@ export default function LengkapiProfilPage() {
             </p>
           </div>
 
+          {/* KHUSUS SELLER */}
           {role === "seller" && (
             <>
               <div className="border-t border-gray-200 pt-5">
@@ -558,6 +586,7 @@ export default function LengkapiProfilPage() {
             </>
           )}
 
+          {/* ERROR */}
           {error && (
             <div
               role="alert"
@@ -567,6 +596,7 @@ export default function LengkapiProfilPage() {
             </div>
           )}
 
+          {/* SUBMIT */}
           <button
             type="submit"
             disabled={saving}

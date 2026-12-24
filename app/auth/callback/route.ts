@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -18,7 +19,6 @@ export async function GET(request: Request) {
   try {
     const supabase = await createClient();
 
-    // 1. Tukar authorization code menjadi session.
     const { error: exchangeError } =
       await supabase.auth.exchangeCodeForSession(code);
 
@@ -27,7 +27,6 @@ export async function GET(request: Request) {
       return redirectTo("/login?error=auth");
     }
 
-    // 2. Ambil data pengguna.
     const { data: userData, error: userError } =
       await supabase.auth.getUser();
 
@@ -37,29 +36,24 @@ export async function GET(request: Request) {
 
     const user = userData.user;
 
-    // 3. Ambil profil dari database.
-    const { data: profile, error: profileError } =
-      await supabase
-        .from("profil_pengguna")
-        .select("jenis_akun, profil_lengkap")
-        .eq("id", user.id)
-        .maybeSingle();
+    const { data: profile, error: profileError } = await supabase
+      .from("profil_pengguna")
+      .select("id, jenis_akun, profil_lengkap")
+      .eq("id", user.id)
+      .maybeSingle();
 
     if (profileError) {
-      console.error("Profile database error:", profileError.message);
+      console.error("Profile error:", profileError.message);
       return redirectTo("/login?error=database");
     }
 
-    // 4. PROSES PENDAFTARAN GOOGLE.
+    // Pendaftaran Google
     if (intent === "signup") {
-      if (
-        requestedRole !== "buyer" &&
-        requestedRole !== "seller"
-      ) {
+      if (requestedRole !== "buyer" && requestedRole !== "seller") {
         return redirectTo("/daftar?error=invalid_role");
       }
 
-      // Jika profil sudah ada, jangan menimpa role.
+      // Profil sudah ada: pertahankan role yang tersimpan.
       if (profile) {
         if (
           profile.jenis_akun !== "buyer" &&
@@ -68,7 +62,7 @@ export async function GET(request: Request) {
           return redirectTo("/login?error=role");
         }
 
-        if (profile.profil_lengkap === false) {
+        if (profile.profil_lengkap !== true) {
           return redirectTo("/lengkapi-profil");
         }
 
@@ -77,7 +71,7 @@ export async function GET(request: Request) {
         );
       }
 
-      // Buat profil baru untuk pengguna Google.
+      // Profil belum ada: buat berdasarkan role pendaftaran.
       const metadata = user.user_metadata ?? {};
 
       const { error: insertError } = await supabase
@@ -85,26 +79,23 @@ export async function GET(request: Request) {
         .insert({
           id: user.id,
           nama_lengkap:
-            metadata.full_name ??
-            metadata.name ??
-            "",
-          email: user.email ?? "",
+            metadata.full_name ?? metadata.name ?? "",
           jenis_akun: requestedRole,
           nomor_telepon: metadata.phone ?? "",
+          email: user.email ?? "",
           username_x: metadata.username_x ?? null,
           profil_lengkap: false,
         });
 
       if (insertError) {
-        console.error("Profile insert error:", insertError.message);
+        console.error("Profile insert:", insertError.message);
         return redirectTo("/login?error=database");
       }
 
       return redirectTo("/lengkapi-profil");
     }
 
-    // 5. PROSES LOGIN GOOGLE.
-    // Role hanya dibaca dari database.
+    // Login Google biasa: role wajib berasal dari database.
     if (!profile) {
       return redirectTo("/login?error=profile_not_found");
     }
@@ -116,18 +107,13 @@ export async function GET(request: Request) {
       return redirectTo("/login?error=role");
     }
 
-    // 6. Periksa kelengkapan profil.
-    if (profile.profil_lengkap === false) {
+    if (profile.profil_lengkap !== true) {
       return redirectTo("/lengkapi-profil");
     }
 
-    // 7. Arahkan berdasarkan role yang tersimpan.
-    if (profile.jenis_akun === "seller") {
-      return redirectTo("/seller");
-    }
-
-    return redirectTo("/buyer");
-
+    return redirectTo(
+      profile.jenis_akun === "seller" ? "/seller" : "/buyer"
+    );
   } catch (error) {
     console.error("OAuth callback error:", error);
     return redirectTo("/login?error=auth");
