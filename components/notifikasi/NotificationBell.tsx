@@ -26,8 +26,11 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
 
-  const unreadCount = notifications.filter((item) => !item.is_read).length;
+  const unreadCount = notifications.filter(
+    (item) => !item.is_read
+  ).length;
 
+  // Mengambil notifikasi
   const loadNotifications = useCallback(
     async (uid: string) => {
       const { data, error } = await supabase
@@ -44,6 +47,7 @@ export default function NotificationBell() {
     [supabase]
   );
 
+  // Inisialisasi pengguna
   useEffect(() => {
     let active = true;
 
@@ -60,9 +64,12 @@ export default function NotificationBell() {
       }
 
       setUserId(user.id);
+
       await loadNotifications(user.id);
 
-      if (active) setLoading(false);
+      if (active) {
+        setLoading(false);
+      }
     }
 
     init();
@@ -110,11 +117,15 @@ export default function NotificationBell() {
         )
       );
 
-      await supabase
+      const { error } = await supabase
         .from("notifikasi")
         .update({ is_read: true })
         .eq("id", item.id)
         .eq("user_id", userId);
+
+      if (error) {
+        await loadNotifications(userId);
+      }
     }
 
     setOpen(false);
@@ -124,14 +135,17 @@ export default function NotificationBell() {
     }
   };
 
-  // Tandai semua dibaca
+  // Tandai semua notifikasi sebagai dibaca
   const markAllAsRead = async () => {
     if (!userId || unreadCount === 0 || updating) return;
 
     setUpdating(true);
 
     setNotifications((prev) =>
-      prev.map((item) => ({ ...item, is_read: true }))
+      prev.map((item) => ({
+        ...item,
+        is_read: true,
+      }))
     );
 
     const { error } = await supabase
@@ -147,31 +161,38 @@ export default function NotificationBell() {
     setUpdating(false);
   };
 
+  // Format waktu notifikasi
   const formatTime = (date: string) => {
-  const created = new Date(date);
-  const now = new Date();
-  const diff = Math.max(0, now.getTime() - created.getTime());
+    const created = new Date(date);
+    const now = new Date();
 
-  const minutes = Math.floor(diff / 60000);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
+    const diff = Math.max(
+      0,
+      now.getTime() - created.getTime()
+    );
 
-  if (minutes < 1) return "Baru saja";
-  if (minutes < 60) return `${minutes} menit lalu`;
-  if (hours < 24) return `${hours} jam lalu`;
-  if (days < 7) return `${days} hari lalu`;
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
 
-  return created.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-};
+    if (minutes < 1) return "Baru saja";
+    if (minutes < 60) return `${minutes} menit lalu`;
+    if (hours < 24) return `${hours} jam lalu`;
+    if (days < 7) return `${days} hari lalu`;
 
+    return created.toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  // Icon berdasarkan tipe notifikasi
   const getIcon = (tipe: string) => {
     if (tipe === "laporan") return "📋";
     if (tipe === "status_laporan") return "🔔";
     if (tipe === "sanggahan") return "🛡️";
+
     return "ℹ️";
   };
 
@@ -211,19 +232,24 @@ export default function NotificationBell() {
       {/* Dropdown notifikasi */}
       {open && (
         <>
+          {/* Overlay untuk menutup dropdown */}
           <button
+            type="button"
             aria-label="Tutup notifikasi"
             onClick={() => setOpen(false)}
             className="fixed inset-0 z-40 cursor-default"
           />
 
-          <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-[#e3e7f0] bg-white shadow-[0_16px_50px_rgba(22,35,80,0.15)]">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-[#edf0f6] px-4 py-4">
+          {/* Container utama */}
+          <div className="absolute right-0 top-12 z-50 flex max-h-[min(520px,80vh)] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[#e3e7f0] bg-white shadow-[0_16px_50px_rgba(22,35,80,0.15)]">
+
+            {/* Header tetap */}
+            <div className="flex shrink-0 items-center justify-between border-b border-[#edf0f6] bg-white px-4 py-4">
               <div>
                 <h3 className="text-sm font-extrabold text-[#162350]">
                   Notifikasi
                 </h3>
+
                 <p className="mt-1 text-xs text-[#647089]">
                   {unreadCount > 0
                     ? `${unreadCount} belum dibaca`
@@ -237,12 +263,15 @@ export default function NotificationBell() {
                 disabled={unreadCount === 0 || updating}
                 className="text-xs font-semibold text-[#4f6bd8] transition hover:text-[#162350] disabled:cursor-not-allowed disabled:text-[#aab2c2]"
               >
-                {updating ? "Memproses..." : "Tandai semua dibaca"}
+                {updating
+                  ? "Memproses..."
+                  : "Tandai semua dibaca"}
               </button>
             </div>
 
-            {/* Isi */}
-            <div className="max-h-105 overflow-y-auto">
+            {/* Daftar notifikasi: hanya bagian ini yang scroll */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+
               {loading ? (
                 <div className="px-4 py-10 text-center text-sm text-[#647089]">
                   Memuat notifikasi...
@@ -252,9 +281,11 @@ export default function NotificationBell() {
                   <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#f1f4fb] text-xl">
                     🔔
                   </div>
+
                   <p className="text-sm font-bold text-[#162350]">
                     Belum ada notifikasi
                   </p>
+
                   <p className="mt-1 text-xs text-[#647089]">
                     Aktivitas terbaru akan muncul di sini.
                   </p>
@@ -266,7 +297,9 @@ export default function NotificationBell() {
                     type="button"
                     onClick={() => markAsRead(item)}
                     className={`flex w-full gap-3 border-b border-[#f0f2f7] px-4 py-4 text-left transition hover:bg-[#f7f9fd] ${
-                      !item.is_read ? "bg-[#f4f7ff]" : "bg-white"
+                      !item.is_read
+                        ? "bg-[#f4f7ff]"
+                        : "bg-white"
                     }`}
                   >
                     {/* Icon */}
@@ -279,7 +312,9 @@ export default function NotificationBell() {
                       <div className="flex items-start justify-between gap-2">
                         <p
                           className={`text-sm text-[#162350] ${
-                            item.is_read ? "font-semibold" : "font-extrabold"
+                            item.is_read
+                              ? "font-semibold"
+                              : "font-extrabold"
                           }`}
                         >
                           {item.judul}
@@ -301,17 +336,19 @@ export default function NotificationBell() {
                   </button>
                 ))
               )}
-               <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="w-full border-t border-[#edf0f6] px-4 py-3 text-center text-xs font-bold text-[#4f6bd8] transition hover:bg-[#f7f9fd]"
-            >
-              Tutup
-            </button>
             </div>
 
-            {/* Footer */}
-           
+            {/* Footer tetap di bawah, tidak ikut scroll */}
+            <div className="shrink-0 border-t border-[#edf0f6] bg-white p-3">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="w-full rounded-xl bg-[#f1f4fb] px-4 py-3 text-center text-xs font-bold text-[#4f6bd8] transition hover:bg-[#e7edfc] hover:text-[#162350]"
+              >
+                Tutup Notifikasi
+              </button>
+            </div>
+
           </div>
         </>
       )}
